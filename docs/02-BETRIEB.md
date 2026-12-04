@@ -13,9 +13,10 @@ Jeder Schritt in §2, der etwas anlegt oder Rechte, Identitäten oder Secrets ä
 | 1 | Ressourcengruppe anlegen | `az group create --name SQUER_SHARE --location westeurope --tags product=squer-share` | ja |
 | 2 | Infrastruktur prüfen und anlegen | `infra/deploy.sh whatif`, dann `infra/deploy.sh apply`. Die Client-IDs dürfen beim ersten Lauf leer sein | ja |
 | 3 | External-ID-Mandant `squershare` anlegen ([S-11](03-ENTSCHEIDUNGEN.md)) | einmalig `az provider register --namespace Microsoft.AzureActiveDirectory`; dann `infra/deploy.sh whatif-extid` und `apply-extid` (`infra/external-id.bicep`). Danach im neuen Mandanten das Branding setzen (SQUER-Logo im Anmeldedialog) | ja |
-| 4 | App-Registrierung **im External-ID-Mandanten** | Web-Redirect `https://<portal>/.auth/login/externalid/callback`; Benutzerflow „E-Mail mit Einmalcode“ mit Self-Service-Registrierung; Claim `email` im ID-Token; Client-Secret anlegen | ja |
+| 4 | App-Registrierung **im External-ID-Mandanten** | Web-Redirect `https://<portal>/.auth/login/externalid/callback`; Benutzerflow „E-Mail mit Einmalcode“ **ohne** Self-Service-Registrierung (`isSignUpAllowed: false`, [S-2](03-ENTSCHEIDUNGEN.md)); Claim `email` im ID-Token; Client-Secret anlegen | ja |
 | 5 | App-Registrierung **im SQUER-Mandanten** | Web-Redirect `https://<portal>/.auth/login/aad/callback`; SPA-Redirect `https://<portal>/mail-redirect.html`; delegiert `User.Read` und `Mail.Send`; App-Rolle `Share.Admin`; im Unternehmensanwendungs-Eintrag „Zuweisung erforderlich“ an und die Rolle den berechtigten Personen oder einer Gruppe zuweisen; Client-Secret anlegen | ja |
 | 5a | App-Registrierung **„SQUER Share MCP“ im SQUER-Mandanten** (nur für den Connector, [S-21](03-ENTSCHEIDUNGEN.md)) | Web-Redirect `https://claude.ai/api/mcp/auth_callback`; „Expose an API“ mit App-ID-URI `api://<client-id>` und delegiertem Scope `Share.Manage` (nur Admins einwilligen lassen); App-Rolle `Share.Admin`; `accessTokenAcceptedVersion: 2` im Manifest; „Zuweisung erforderlich“ an und dieselbe Gruppe wie in 5 zuweisen; Client-Secret für Claude anlegen. Die Client-ID kommt als `mcpAppId` in `infra/main.bicepparam` | ja |
+| 5b | App-Registrierung **„SQUER Share Gastkonten“ im SQUER-Mandanten** (Konten der Externen, [S-2](03-ENTSCHEIDUNGEN.md)) | mehrinstanzenfähig, ohne Redirect und ohne Secret; Anwendungsrecht Microsoft Graph `User.ReadWrite.All`; föderierte Anmeldung: Aussteller `https://login.microsoftonline.com/<SQUER-Mandant>/v2.0`, Subject = Objekt-ID der Identität `id-share`, Zielgruppe `api://AzureADTokenExchange`. Im External-ID-Mandanten: Dienstprinzipal anlegen und `User.ReadWrite.All` zuweisen (Admin-Einwilligung). Die Client-ID kommt als `guestDirectoryAppId` in `infra/main.bicepparam` | ja |
 | 6 | Secrets in den Key Vault | `az keyvault secret set --vault-name <kv> --name aad-client-secret --file <datei>`; ebenso `externalid-client-secret`. Nie in die Shell-History oder den Chat | ja |
 | 7 | Client-IDs eintragen | `internalAuthAppId`, `externalIdAppId` in `infra/main.bicepparam`, per PR; dann `infra/deploy.sh apply` | ja |
 | 8 | Identität der CD | `infra/deploy.sh whatif-cd`, dann `apply-cd`; Ausgabe `clientId` als Variable `AZURE_CLIENT_ID` | ja |
@@ -57,6 +58,8 @@ Alle Einstellungen setzt `infra/main.bicep`. Keine davon ist ein Secret.
 | `PORTAL_ORIGIN` | Origin des Portals; nur dieser darf Inhalte einbetten (`frame-ancestors`) |
 | `CONTENT_BASE_URL` | Hostname der Function App, unter dem der Content-Host und der Connector erreichbar sind |
 | `MCP_CLIENT_ID` | Client-ID der App-Registrierung „SQUER Share MCP“ (Zielgruppe der Tokens); leer schaltet `/api/mcp` ab |
+| `EXTERNAL_TENANT_ID`, `EXTERNAL_TENANT_DOMAIN` | External-ID-Mandant, in dem die Konten der Externen angelegt werden |
+| `GUEST_DIRECTORY_CLIENT_ID` | Client-ID der App-Registrierung „SQUER Share Gastkonten“; leer heißt: kein Konto kann angelegt werden, also wird nichts freigegeben |
 | `MCP_SCOPE` | optional, Standard `Share.Manage` |
 | `MCP_ALLOWED_ORIGINS` | optional, Standard `https://claude.ai,https://claude.com`; Browser-Origins, die den Connector aufrufen dürfen |
 

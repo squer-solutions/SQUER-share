@@ -81,7 +81,7 @@ export const share = {
   detailUploaded: '{size} · {date} · {by}',
 
   inviteSection: 'Einladen',
-  inviteHint: 'Geben Sie nur die E-Mail-Adresse ein. Die Person muss nirgends angelegt werden: Mit der Einladung ist das Artefakt für diese Adresse freigegeben; bei der ersten Anmeldung entsteht ihr Konto automatisch über den Einmalcode.',
+  inviteHint: 'Geben Sie nur die E-Mail-Adresse ein. Die Person muss nirgends angelegt werden: Mit der Einladung ist das Artefakt für diese Adresse freigegeben, und SQUER Share legt ihr Konto an, falls es noch keines gibt. Sie meldet sich mit dem Einmalcode an.',
   inviteEmail: 'E-Mail-Adresse',
   inviteDuration: 'Zugriff',
   inviteStart: 'Einladung vorbereiten …',

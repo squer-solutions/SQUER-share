@@ -27,6 +27,15 @@ param externalIdAppId string
 @description('Client ID of the app registration "SQUER Share MCP" (SQUER tenant) for Claude; empty switches the MCP endpoint off')
 param mcpAppId string = ''
 
+@description('External ID tenant of the externals, where guest accounts are created on invitation (S-2)')
+param externalTenantId string = ''
+
+@description('Initial domain of the External ID tenant, e.g. squershare.onmicrosoft.com')
+param externalTenantDomain string = ''
+
+@description('Client ID of the multi-tenant app registration "SQUER Share Gastkonten" (SQUER tenant) that id-share signs in to; empty means nothing can be shared')
+param guestDirectoryAppId string = ''
+
 @description('App role that grants the administration area')
 param adminAppRole string = 'Share.Admin'
 
@@ -264,6 +273,9 @@ resource functionSettings 'Microsoft.Web/sites/config@2024-04-01' = {
     PORTAL_ORIGIN: portalOrigin
     CONTENT_BASE_URL: 'https://${functionApp.properties.defaultHostName}'
     MCP_CLIENT_ID: mcpAppId
+    EXTERNAL_TENANT_ID: externalTenantId
+    EXTERNAL_TENANT_DOMAIN: externalTenantDomain
+    GUEST_DIRECTORY_CLIENT_ID: guestDirectoryAppId
   }
 }
 

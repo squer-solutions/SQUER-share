@@ -29,6 +29,15 @@ export interface ShareStore {
   getFile(artifactId: string, variant: VariantKey): Promise<StoredFile | undefined>;
 }
 
+/**
+ * Accounts of the externals in the External ID tenant. Externals cannot sign up themselves (S-2);
+ * an account is created when an internal person invites the address for the first time.
+ */
+export interface GuestDirectory {
+  /** Makes sure an account with this e-mail address exists; idempotent. */
+  ensureGuest(email: string): Promise<'existing' | 'created'>;
+}
+
 export interface Clock {
   now(): Date;
 }

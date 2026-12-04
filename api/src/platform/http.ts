@@ -18,6 +18,7 @@ const STATUS: Record<ShareError['code'], number> = {
   forbidden: 403,
   not_found: 404,
   too_large: 413,
+  unavailable: 502,
 };
 
 export async function readJson<T>(request: HttpRequest, schema: z.ZodType<T>, maxBytes = 64 * 1024): Promise<T> {

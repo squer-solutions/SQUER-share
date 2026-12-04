@@ -8,6 +8,7 @@ import { fileForTicket } from '../../api/src/services/content.js';
 import { listForGuest, openArtifact } from '../../api/src/services/guest.js';
 import { externalOverview, internalOverview } from '../../api/src/services/overview.js';
 import { parseVariant } from '../../api/src/domain/variants.js';
+import { MemoryDirectory } from '../../api/src/store/memoryDirectory.js';
 import { MemoryStore } from '../../api/src/store/memoryStore.js';
 import { diagramSvg, diagramSvgEn, offerHtml, pitchHtml } from './samples.js';
 
@@ -24,7 +25,7 @@ const ids: Ids = {
   id: () => crypto.randomUUID(),
   token: () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
 };
-const deps = { store, clock, ids, contentBaseUrl: CONTENT_BASE };
+const deps = { store, directory: new MemoryDirectory(), clock, ids, contentBaseUrl: CONTENT_BASE };
 
 let role: DemoRole = 'anonymous';
 export function setRole(next: DemoRole): void { role = next; }
