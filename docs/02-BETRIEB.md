@@ -1,6 +1,6 @@
 # Betrieb
 
-> **Status:** Gültig · Stand 04.12.2026 · Einrichtung, Einstellungen, Auslieferung und Abnahme. Schritte 1–11 ausgeführt (§2a); Abnahme, Connector in Claude und Branding offen.
+> **Status:** Gültig · Stand 05.12.2026 · Einrichtung, Einstellungen, Auslieferung und Abnahme. Schritte 1–11 ausgeführt (§2a); Abnahme, Connector in Claude und Branding offen.
 
 ## 1. Grundsatz
 
@@ -102,6 +102,7 @@ Application Insights `appi-share` (Fehler der Functions), Budget `budget-share` 
 
 1. Ein SQUER-Konto ohne App-Rolle kommt nach dem SQUER-Login in `/admin`, Kopfzeile „Mitarbeiter*in“, und sieht nur eigene und mit ihm geteilte Artefakte. Ein Konto mit `Share.Admin` sieht „Admin“ und alle Artefakte (Filter „Alle“). Eine externe Anmeldung erreicht `/admin` und `/api/manage/*` nicht.
 1a. Intern teilen: Admin oder Besitzer*in teilt ein Artefakt mit „Lesen“ an eine Kollegin; sie sieht es unter „Mit mir geteilt“, ohne Knöpfe zum Bearbeiten, Löschen und Teilen. Mit „Lesen + Teilen“ erscheinen die Knöpfe zum Teilen und Einladen, mit „Bearbeiten“ alle.
+1c. Benutzer: „Benutzer“ zeigt als Admin alle Personen, Externe und Interne; die Umschalter „Alle / Extern / Intern“, die Suche und der Statusfilter grenzen ein, `/admin/externe` führt auf `/admin/benutzer/extern`. Als Mitarbeiter*in erscheinen nur Personen an eigenen und geteilten Artefakten, aufgeklappt nur diese Artefakte; bei Artefakten ohne Recht „teilen“ steht „nur <Besitzer*in> / Admin“ statt der Knöpfe. „+“ lädt eine externe Testadresse zu zwei Artefakten ein (eine Mail) und fügt im Reiter „Intern“ eine Kollegin mit „Lesen“ hinzu. Eine Freigabe mit Ablauf in fünf Tagen zeigt „läuft ab am …“; „Verlängern um 30 Tage“ verschiebt das Ende. „Alle Freigaben widerrufen“ nennt die Anzahl und lässt Freigaben fremder Artefakte bestehen. Am Handy erscheinen Karten statt der Tabelle.
 1b. Papierkorb: Artefakt löschen; ein eingeladener Externer sieht es sofort nicht mehr. In „Papierkorb“ steht das Datum der endgültigen Löschung; „Wiederherstellen“ macht es wieder sichtbar. Nach 30 Tagen zeigt das Log der Function App `trash purged` mit der ID.
 2. In Claude mit dem Skill ein Artefakt in vier Fassungen exportieren und mit „Export aus Claude hochladen“ auf einmal hochladen. Die Vorschau jeder Fassung öffnet den Betrachter im Portal (Leiste, darunter das Artefakt im Rahmen), im Design aus Claude; die Adresszeile bleibt beim Portal; CDN-Skripte laden, `fetch` nach außen ist blockiert. Die Handy-Fassung erscheint am Desktop im Rahmen.
 3. Eine private Testadresse einladen (30 Tage). Die Mail kommt aus dem eigenen Postfach und liegt in den Gesendeten Elementen.

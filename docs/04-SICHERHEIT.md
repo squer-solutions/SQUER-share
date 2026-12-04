@@ -1,13 +1,13 @@
 # Sicherheit
 
-> **Status:** Gültig · Stand 04.12.2026 · Rechte, Trennung der Origins, Datenschutz.
+> **Status:** Gültig · Stand 05.12.2026 · Rechte, Trennung der Origins, Datenschutz.
 
 ## 1. Rechte
 
 | Wer | Anmeldung | Rolle | Darf |
 |---|---|---|---|
-| Admins: Mitarbeitende mit App-Rolle `Share.Admin` | SQUER-Mandant (`aad`) | `share_admin` (dazu `employee`) | alles in `/admin` über alle Artefakte: anlegen, bearbeiten, löschen, wiederherstellen, intern und extern teilen, Mitglieder ändern, Besitz übertragen; Übersichten „Externe“, „Interne“ und Papierkorb über alles |
-| Mitarbeitende: jedes Konto des SQUER-Mandanten | SQUER-Mandant (`aad`) | `employee` | `/admin` mit eigenen und mit ihnen geteilten Artefakten, je nach Rechten (Tabelle unten); neue Artefakte anlegen (sie werden Besitzer*in) |
+| Admins: Mitarbeitende mit App-Rolle `Share.Admin` | SQUER-Mandant (`aad`) | `share_admin` (dazu `employee`) | alles in `/admin` über alle Artefakte: anlegen, bearbeiten, löschen, wiederherstellen, intern und extern teilen, Mitglieder ändern, Besitz übertragen; Seite „Benutzer“ und Papierkorb über alles |
+| Mitarbeitende: jedes Konto des SQUER-Mandanten | SQUER-Mandant (`aad`) | `employee` | `/admin` mit eigenen und mit ihnen geteilten Artefakten, je nach Rechten (Tabelle unten); neue Artefakte anlegen (sie werden Besitzer*in); Seite „Benutzer“ nur mit Personen an diesen Artefakten |
 | Externe | External ID (`externalid`), E-Mail + Einmalcode | `guest` | **nur Lesen, immer** ([S-28](03-ENTSCHEIDUNGEN.md)): Liste und Öffnen der Artefakte, die ihrer Adresse aktiv freigegeben sind; nie bearbeiten, löschen, teilen oder Mitglied sein |
 | Mitarbeitende in Claude | Connector, Entra-Token mit Scope `Share.Manage` | `employee`, mit App-Rolle auch `share_admin` | Werkzeuge aus [01 §5](01-ARCHITEKTUR.md) mit denselben Rechten wie in `/admin`; nicht einladen |
 | alle anderen | – | – | Landeseite |
@@ -35,6 +35,8 @@ Ein Artefakt im Papierkorb sehen nur, wer es löschen darf, und dort ist nur „
 - Die Function App beantwortet jeden Aufruf, der nicht über die Static Web App kommt, mit 401 (`functionAuth` in `infra/main.bicep`). Ausnahmen sind `/api/content` und `/api/content/*`, die keinen Anmeldekopf lesen, sowie `/api/mcp` und `/api/mcp/*`, das nur ein selbst geprüftes Entra-Token gelten lässt und den Kopf `x-ms-client-principal` nie liest. `infra/tests/infra.test.mjs` prüft, dass keine andere Route unter diesen Pfaden liegt. Die CD prüft das nach jeder Auslieferung.
 - Externe können sich nicht selbst registrieren (Benutzerflow ohne Registrierung, [S-2](03-ENTSCHEIDUNGEN.md)). Konten legt nur die API beim Freigeben an. Dafür meldet sich die Identität `id-share` ohne Secret über eine föderierte Anmeldung an der App „SQUER Share Gastkonten“ an; deren Recht `User.ReadWrite.All` gilt nur im External-ID-Mandanten, der außer den Externen nur dessen Administratoren enthält. Im SQUER-Mandanten hat die App kein Recht.
 - Unbekannte, archivierte, gelöschte und nicht freigegebene Artefakte antworten Externen gleich („nicht gefunden“); ebenso antworten die Verwaltung und der Betrachter Mitarbeitenden ohne Recht „ansehen“. So lassen sich IDs nicht ausprobieren. Die Seite „Kein Zugriff“ des Betrachters nennt deshalb keinen Grund.
+
+**Seite „Benutzer“** ([S-51](03-ENTSCHEIDUNGEN.md)). Es gibt kein Verzeichnis aller Kunden oder Kolleg*innen. `GET /api/manage/overview/users` liest zuerst die Artefakte, die die angemeldete Person sehen darf (`accessOf`), und bildet die Personen nur aus deren Freigaben, Besitz und Mitgliedern; Adressen, Titel und Aufrufe anderer Artefakte verlassen die API nicht. Die Sammel-Aktionen unter `/api/manage/people/…` nehmen die Adresse im Body entgegen (nie in der URL), prüfen je Artefakt das Recht („teilen“ für Freigaben, Besitz oder Admin für Mitglieder) und rufen dieselben Funktionen wie die Einzelaktion auf. Was die Person sieht, aber nicht ändern darf, bleibt unverändert und wird als `skipped` gezählt; was sie nicht sieht, wird weder geändert noch gezählt, die Antwort verrät also nichts über fremde Artefakte. Alle Routen liegen hinter `/api/manage/*` (Rollen `share_admin`, `employee` über den SQUER-Mandanten); Externe erhalten 403. Tests: `api/tests/overview.test.ts`, `api/tests/people.test.ts`.
 
 ## 2. Trennung der Origins
 

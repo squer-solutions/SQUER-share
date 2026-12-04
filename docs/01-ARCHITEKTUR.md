@@ -1,6 +1,6 @@
 # Architektur
 
-> **Status:** Gültig · Stand 04.12.2026 · Aufbau, Abläufe, Daten und Claude-Anbindung von SQUER Share.
+> **Status:** Gültig · Stand 05.12.2026 · Aufbau, Abläufe, Daten und Claude-Anbindung von SQUER Share.
 
 ## 1. Überblick
 
@@ -26,10 +26,10 @@ Alles liegt in einer eigenen Ressourcengruppe; es gibt keine Verbindung zum SQUE
 
 | Ordner | Inhalt |
 |---|---|
-| `api/src/domain` | reine Regeln: Rollen aus Claims, Rechte je Artefakt (`access.ts`, `accessOf`), Stufen der Mitglieder und Lesen älterer Einträge (`members.ts`), Frist des Papierkorbs (`trash.ts`), Gültigkeit von Freigaben, Wahl der Fassung (`variants.ts`), erlaubte Dateitypen, Header des Content-Hosts; `ports.ts` |
-| `api/src/services` | `guest.ts` (Liste, Öffnen mit Wahl der Fassung, Ticket und Aufruf), `viewer.ts` (Öffnen für Interne im Betrachter), `admin.ts` (Artefakte, Fassungen, Freigaben, Ablauf, Widerruf, Einladungsprotokoll, Vorschau, Besitz), `members.ts` (intern teilen), `trash.ts` (Papierkorb, endgültiges Löschen), `overview.ts` (Externe, Interne), `content.ts` (Ticket → Datei); jede Funktion prüft das Recht über `accessOf` |
+| `api/src/domain` | reine Regeln: Rollen aus Claims, Rechte je Artefakt (`access.ts`, `accessOf`), Status einer Person und „läuft bald ab“ (`people.ts`), Stufen der Mitglieder und Lesen älterer Einträge (`members.ts`), Frist des Papierkorbs (`trash.ts`), Gültigkeit von Freigaben, Wahl der Fassung (`variants.ts`), erlaubte Dateitypen, Header des Content-Hosts; `ports.ts` |
+| `api/src/services` | `guest.ts` (Liste, Öffnen mit Wahl der Fassung, Ticket und Aufruf), `viewer.ts` (Öffnen für Interne im Betrachter), `admin.ts` (Artefakte, Fassungen, Freigaben, Ablauf, Widerruf, Einladungsprotokoll, Vorschau, Besitz), `members.ts` (intern teilen), `trash.ts` (Papierkorb, endgültiges Löschen), `overview.ts` (Seite „Benutzer“: Externe und Interne in einer Liste), `people.ts` (Sammel-Aktionen je Person), `content.ts` (Ticket → Datei); jede Funktion prüft das Recht über `accessOf` |
 | `api/src/store` | `azureStore.ts` (Tables und Blob mit verwalteter Identität), `memoryStore.ts` (Tests, lokal) |
-| `api/src/functions` | dünne HTTP-Routen unter `manage/…` (Azure Functions reserviert `admin`); Eingaben per zod (`api/src/contracts`); `mcp.ts` Endpunkt für Claude; `purge.ts` Timer für den Papierkorb |
+| `api/src/functions` | dünne HTTP-Routen unter `manage/…` (Azure Functions reserviert `admin`), die der Seite „Benutzer“ in `people.ts` (`manage/overview/users`, `manage/people/…`); Eingaben per zod (`api/src/contracts`); `mcp.ts` Endpunkt für Claude; `purge.ts` Timer für den Papierkorb |
 | `api/src/mcp` | MCP-Server: `protocol.ts` (JSON-RPC, Streamable HTTP ohne Sitzung), `tools.ts` (Werkzeuge auf den Services der Verwaltung); Token-Prüfung in `api/src/platform/mcpToken.ts` und `api/src/domain/mcpAuth.ts` |
 | `web/src` | React-Oberfläche; `pages/` Portal und Verwaltung, `pages/Viewer.tsx` der Betrachter für Externe und Interne (Artefakt im Rahmen, `pages/Frame.tsx`), `lib/login.ts` Ziel nach der Anmeldung, `lib/mail.ts` Versand über Graph, `i18n/` Texte DE/EN |
 | `skill/squer-share-export` | Claude-Skill für den Export aus Claude in vier Fassungen, mit Prüfskript; `scripts/build-skill.sh` packt ihn als ZIP |
@@ -52,7 +52,7 @@ Alles liegt in einer eigenen Ressourcengruppe; es gibt keine Verbindung zum SQUE
 2. Der Browser holt per MSAL ein Token mit `Mail.Send` (delegiert) für genau das angemeldete Konto und sendet über `POST /me/sendMail`. Die Mail liegt danach in den Gesendeten Elementen dieser Person.
 3. Die API protokolliert die Einladung.
 
-In der Übersicht „Externe“ lädt „Person einladen“ eine Adresse zu mehreren Artefakten auf einmal ein (nur Artefakte mit Recht „teilen“ und mit Datei): eine Mail mit allen Links, je Artefakt eine Freigabe und ein Eintrag im Einladungsprotokoll ([S-27](03-ENTSCHEIDUNGEN.md)); „Weitere freigeben“ tut dasselbe für eine bekannte Person.
+Auf der Seite „Benutzer“ lädt „Person einladen“ (das runde „+“) eine externe Adresse zu mehreren Artefakten auf einmal ein (nur Artefakte mit Recht „teilen“ und mit Datei): eine Mail mit allen Links, je Artefakt eine Freigabe und ein Eintrag im Einladungsprotokoll ([S-27](03-ENTSCHEIDUNGEN.md)); „Weitere Artefakte freigeben …“ im Menü einer Person tut dasselbe für eine bekannte Adresse. Im selben Dialog fügt der Reiter „Intern“ eine Kollegin oder einen Kollegen mit einer Stufe zu mehreren Artefakten hinzu, optional mit einer Benachrichtigung aus dem eigenen Postfach ([S-52](03-ENTSCHEIDUNGEN.md)).
 
 Scheitert der Versand, bleibt die Freigabe bestehen und ist als „freigegeben, Mail nicht gesendet“ markiert; „Erneut einladen“ wiederholt den Versand. Externe müssen **nirgends von Hand angelegt werden**: Beim Freigeben legt die API ihr Konto im External-ID-Mandanten an, falls es noch nicht existiert; selbst registrieren können sie sich nicht ([S-2](03-ENTSCHEIDUNGEN.md)). Scheitert das Anlegen, wird nichts freigegeben. Je Adresse und Artefakt gibt es höchstens eine aktive Freigabe; eine erneute Einladung derselben Adresse ändert nur den Ablauf. Der Ablauf lässt sich ändern, auch auf unbefristet. Ein Widerruf ist endgültig und wirkt sofort.
 
@@ -65,9 +65,10 @@ Scheitert der Versand, bleibt die Freigabe bestehen und ist als „freigegeben, 
 
 Die Liste der Externen zeigt nur aktive Freigaben ihrer Adresse, mit Titel und Beschreibung in der Sprache ihrer Oberfläche; „Öffnen“ (bei zwei Sprachen „Auf Deutsch öffnen“ und „Open in English“) führt im selben Tab in den Betrachter. „Vorschau“ in der Verwaltung führt in denselben Betrachter, mit der gewählten Fassung als Start (`/admin/a/<id>/vorschau/<fassung>`, nur für Interne). Der frühere Link `/a/<id>/oeffnen/<de|en>` gilt weiter und startet den Betrachter in dieser Sprache. Der Content-Host prüft bei jeder Auslieferung die Freigabe erneut. Ein Ticket ist ein Einmal-Ticket ([S-31](03-ENTSCHEIDUNGEN.md), [04-SICHERHEIT.md](04-SICHERHEIT.md) §2): innerhalb von 60 Sekunden einzulösen, danach 20 Sekunden Nachfrist; ein verbrauchtes Ticket oder ein Aufruf der Ticket-Adresse direkt in der Adresszeile zeigt nur den Hinweis, das Artefakt über das Portal zu öffnen.
 
-**Übersichten** ([S-17](03-ENTSCHEIDUNGEN.md), [S-13](03-ENTSCHEIDUNGEN.md)), für Mitarbeitende auf die Artefakte beschränkt, die sie sehen dürfen; Admins sehen alles:
-- **Externe:** je Adresse, wie viele Artefakte sie derzeit sieht und wann sie zuletzt geöffnet hat. Aufgeklappt stehen je Artefakt Status, Ablauf, Aufrufe und wer eingeladen hat.
-- **Interne:** je Person, was sie angelegt hat, wie viele aktive Freigaben sie vergeben und wie viele Einladungen sie gesendet hat. Aufgeklappt stehen die Artefakte mit „Besitzer*in“, „angelegt“, „Mitglied: Lesen“, „Mitglied: Lesen + Teilen“, „Mitglied: Bearbeiten“ oder „geteilt“.
+**Benutzer** ([S-17](03-ENTSCHEIDUNGEN.md), [S-50](03-ENTSCHEIDUNGEN.md), [S-51](03-ENTSCHEIDUNGEN.md)). Eine Seite `/admin/benutzer` zeigt alle Personen mit Zugriff, Externe und Interne in einer Liste; `/admin/benutzer/extern` und `/admin/benutzer/intern` filtern, die früheren Adressen `/admin/externe` und `/admin/interne` führen dorthin (`web/src/lib/routes.ts`, `movedPath`). Die Daten kommen aus `GET /api/manage/overview/users` (`api/src/services/overview.ts`): für Mitarbeitende nur Personen an Artefakten, die sie sehen dürfen, und je Person nur diese Artefakte; Admins sehen alles ([S-13](03-ENTSCHEIDUNGEN.md)).
+- **Liste:** je Person Adresse (bei Externen mit Domain), Typ, Anzahl Artefakte, „Geteilt von“, „Zuletzt geöffnet“ (Externe) und Status: „aktiv“, „läuft ab am …“ (eine aktive Freigabe endet in den nächsten 7 Tagen), „abgelaufen“ oder „widerrufen“. Umschalter „Alle / Extern / Intern“, Suche und Statusfilter wirken im Browser auf die geladene Liste (`web/src/lib/users.ts`). Am Handy stehen Karten statt der Tabelle.
+- **Details** (aufgeklappt): bei Externen je Artefakt Ablauf, wer freigegeben hat, wie oft geöffnet, mit „Ablauf ändern“ und „Widerrufen“; bei Internen je Artefakt die Stufe (oder „Besitzer*in“), mit Stufe ändern und „Entfernen“. Die Knöpfe erscheinen nur, wo die angemeldete Person das am Artefakt darf; sonst steht dort „nur <Besitzer*in> / Admin“.
+- **Menü „⋯“:** „Weitere Artefakte freigeben …“, „Erneut einladen“, „Ablauf ändern für alle“, „Verlängern um 30/90 Tage“ (wenn bald ablaufend), „Alle Freigaben widerrufen“ mit Anzahl in der Rückfrage; bei Internen „Aus allen Artefakten entfernen“. Die Sammel-Aktionen laufen über `POST /api/manage/people/…` (`api/src/services/people.ts`) und ändern nur, was die Person am einzelnen Artefakt darf; die Antwort nennt, wie viele geändert wurden und wie viele unverändert blieben.
 
 **Design.** Die Oberfläche folgt dem SQUER-Design des SQUER Boards: Schrift Museo Sans, Logo, Farben aus `web/src/styles/tokens.css`, Navy-Kopfzeile, hell und dunkel nach Systemeinstellung ([S-18](03-ENTSCHEIDUNGEN.md)).
 
