@@ -14,8 +14,8 @@ Jeder Schritt in §2, der etwas anlegt oder Rechte, Identitäten oder Secrets ä
 | 2 | Infrastruktur prüfen und anlegen | `infra/deploy.sh whatif`, dann `infra/deploy.sh apply`. Die Client-IDs dürfen beim ersten Lauf leer sein | ja |
 | 3 | External-ID-Mandant `squershare` anlegen ([S-11](03-ENTSCHEIDUNGEN.md)) | einmalig `az provider register --namespace Microsoft.AzureActiveDirectory`; dann `infra/deploy.sh whatif-extid` und `apply-extid` (`infra/external-id.bicep`). Danach im neuen Mandanten das Branding setzen (SQUER-Logo im Anmeldedialog) | ja |
 | 4 | App-Registrierung **im External-ID-Mandanten** | Web-Redirect `https://<portal>/.auth/login/externalid/callback`; Benutzerflow „E-Mail mit Einmalcode“ **ohne** Self-Service-Registrierung (`isSignUpAllowed: false`, [S-2](03-ENTSCHEIDUNGEN.md)); Claim `email` im ID-Token; Client-Secret anlegen | ja |
-| 5 | App-Registrierung **im SQUER-Mandanten** | Web-Redirect `https://<portal>/.auth/login/aad/callback`; SPA-Redirect `https://<portal>/mail-redirect.html`; delegiert `User.Read` und `Mail.Send`; App-Rolle `Share.Admin`; im Unternehmensanwendungs-Eintrag „Zuweisung erforderlich“ an und die Rolle den berechtigten Personen oder einer Gruppe zuweisen; Client-Secret anlegen | ja |
-| 5a | App-Registrierung **„SQUER Share MCP“ im SQUER-Mandanten** (nur für den Connector, [S-21](03-ENTSCHEIDUNGEN.md)) | Web-Redirect `https://claude.ai/api/mcp/auth_callback`; „Expose an API“ mit App-ID-URI `api://<client-id>` und delegiertem Scope `Share.Manage` (nur Admins einwilligen lassen); App-Rolle `Share.Admin`; `accessTokenAcceptedVersion: 2` im Manifest; „Zuweisung erforderlich“ an und dieselbe Gruppe wie in 5 zuweisen; Client-Secret für Claude anlegen. Die Client-ID kommt als `mcpAppId` in `infra/main.bicepparam` | ja |
+| 5 | App-Registrierung **im SQUER-Mandanten** | Web-Redirect `https://<portal>/.auth/login/aad/callback`; SPA-Redirect `https://<portal>/mail-redirect.html`; delegiert `User.Read` und `Mail.Send`; App-Rolle `Share.Admin`; im Unternehmensanwendungs-Eintrag **„Zuweisung erforderlich“ aus**, damit alle Mitarbeitenden sich anmelden können ([S-25](03-ENTSCHEIDUNGEN.md)); die Rolle `Share.Admin` nur den Admins zuweisen (Person oder Gruppe); Client-Secret anlegen | ja |
+| 5a | App-Registrierung **„SQUER Share MCP“ im SQUER-Mandanten** (nur für den Connector, [S-21](03-ENTSCHEIDUNGEN.md)) | Web-Redirect `https://claude.ai/api/mcp/auth_callback`; „Expose an API“ mit App-ID-URI `api://<client-id>` und delegiertem Scope `Share.Manage` (nur Admins einwilligen lassen); App-Rolle `Share.Admin`; `accessTokenAcceptedVersion: 2` im Manifest; **„Zuweisung erforderlich“ aus** (alle Mitarbeitenden nutzen den Connector) und `Share.Admin` denselben Admins wie in 5 zuweisen; Client-Secret für Claude anlegen. Die Client-ID kommt als `mcpAppId` in `infra/main.bicepparam` | ja |
 | 5b | App-Registrierung **„SQUER Share Gastkonten“ im SQUER-Mandanten** (Konten der Externen, [S-2](03-ENTSCHEIDUNGEN.md)) | mehrinstanzenfähig, ohne Redirect und ohne Secret; Anwendungsrecht Microsoft Graph `User.ReadWrite.All`; föderierte Anmeldung: Aussteller `https://login.microsoftonline.com/<SQUER-Mandant>/v2.0`, Subject = Objekt-ID der Identität `id-share`, Zielgruppe `api://AzureADTokenExchange`. Im External-ID-Mandanten: Dienstprinzipal anlegen und `User.ReadWrite.All` zuweisen (Admin-Einwilligung). Die Client-ID kommt als `guestDirectoryAppId` in `infra/main.bicepparam` | ja |
 | 6 | Secrets in den Key Vault | `az keyvault secret set --vault-name <kv> --name aad-client-secret --file <datei>`; ebenso `externalid-client-secret`. Nie in die Shell-History oder den Chat | ja |
 | 7 | Client-IDs eintragen | `internalAuthAppId`, `externalIdAppId` in `infra/main.bicepparam`, per PR; dann `infra/deploy.sh apply` | ja |
@@ -55,8 +55,8 @@ Alle Einstellungen setzt `infra/main.bicep`. Keine davon ist ein Secret.
 | Name | Bedeutung |
 |---|---|
 | `STORAGE_ACCOUNT_NAME` | Speicherkonto für Tabellen und Dateien, Zugriff mit der Identität `id-share` |
-| `INTERNAL_TENANT_ID` | SQUER-Mandant; nur dessen Konten können `share_admin` werden |
-| `ADMIN_APP_ROLE` | App-Rolle für die Verwaltung, Standard `Share.Admin` |
+| `INTERNAL_TENANT_ID` | SQUER-Mandant; nur dessen Konten werden `employee` oder `share_admin` |
+| `ADMIN_APP_ROLE` | App-Rolle, die zum Admin macht, Standard `Share.Admin` |
 | `PORTAL_ORIGIN` | Origin des Portals; nur dieser darf Inhalte einbetten (`frame-ancestors`) |
 | `CONTENT_BASE_URL` | Hostname der Function App, unter dem der Content-Host und der Connector erreichbar sind |
 | `MCP_CLIENT_ID` | Client-ID der App-Registrierung „SQUER Share MCP“ (Zielgruppe der Tokens); leer schaltet `/api/mcp` ab |
@@ -84,20 +84,32 @@ Die Static Web App erhält `AAD_CLIENT_ID`, `AAD_CLIENT_SECRET`, `EXTERNALID_CLI
 
 **Rollback:** den Merge-Commit per PR zurücknehmen; die CD liefert den vorigen Stand aus. Daten bleiben unberührt.
 
+## 4a. Umstellung auf Rollen für alle Mitarbeitenden
+
+Vor oder mit der Auslieferung von [S-25](03-ENTSCHEIDUNGEN.md) (je Schritt Johannes' Ja):
+
+1. Unternehmensanwendungen „SQUER Share“ und „SQUER Share MCP“ im SQUER-Mandanten: „Zuweisung erforderlich“ ausschalten. Sonst kommen nur zugewiesene Personen hinein.
+2. `Share.Admin` bleibt nur bei den Admins (derzeit Johannes) in beiden Anwendungen.
+3. Für den Scope `Share.Manage` die Einwilligung für alle erteilen (Admin-Einwilligung für den Mandanten), sonst fragt Entra jede Person einzeln oder verweigert, wenn Benutzereinwilligung gesperrt ist.
+4. Keine Änderung an Infrastruktur oder Einstellungen: Die Timer-Function `purgeTrash` läuft im bestehenden Plan; `id-share` hat bereits Storage Blob Data Owner (nötig, um Blob-Versionen zu löschen) und Storage Table Data Contributor.
+5. Bestehende Artefakte haben noch kein Feld `ownerEmail`; die API liest dann `createdBy` als Besitzer*in. Beim nächsten Speichern wird das Feld geschrieben.
+
 ## 5. Überwachung
 
 Application Insights `appi-share` (Fehler der Functions), Budget `budget-share` mit Warnung bei 80 % und bei prognostizierten 100 %.
 
 ## 6. Abnahme nach der Einrichtung
 
-1. Ein Konto ohne App-Rolle landet nach dem SQUER-Login auf „kein Zugriff“. Ein Konto mit Rolle sieht `/admin`.
+1. Ein SQUER-Konto ohne App-Rolle kommt nach dem SQUER-Login in `/admin`, Kopfzeile „Mitarbeiter*in“, und sieht nur eigene und mit ihm geteilte Artefakte. Ein Konto mit `Share.Admin` sieht „Admin“ und alle Artefakte (Filter „Alle“). Eine externe Anmeldung erreicht `/admin` und `/api/manage/*` nicht.
+1a. Intern teilen: Admin oder Besitzer*in teilt ein Artefakt mit „Lesen“ an eine Kollegin; sie sieht es unter „Mit mir geteilt“, ohne Knöpfe zum Bearbeiten, Löschen und Teilen. Mit „Bearbeiten“ und „darf teilen“ erscheinen die Knöpfe.
+1b. Papierkorb: Artefakt löschen; ein eingeladener Externer sieht es sofort nicht mehr. In „Papierkorb“ steht das Datum der endgültigen Löschung; „Wiederherstellen“ macht es wieder sichtbar. Nach 30 Tagen zeigt das Log der Function App `trash purged` mit der ID.
 2. In Claude mit dem Skill ein Artefakt in vier Fassungen exportieren und mit „Export aus Claude hochladen“ auf einmal hochladen. Die Vorschau jeder Fassung öffnet ein neues Fenster, ganzseitig, im Design aus Claude; CDN-Skripte laden, `fetch` nach außen ist blockiert. Die Handy-Fassung erscheint am Desktop im Rahmen.
 3. Eine private Testadresse einladen (30 Tage). Die Mail kommt aus dem eigenen Postfach und liegt in den Gesendeten Elementen.
 4. Mit der Testadresse anmelden, am Desktop und am Handy. Nur dieses Artefakt ist sichtbar; „Auf Deutsch öffnen“ und „Open in English“ öffnen je ein neues Fenster mit der Fassung für das Gerät. Die Aufrufe erscheinen mit Fassung in der Verwaltung und in der Übersicht „Externe“. Ein Neuladen nach mehr als 10 Minuten zeigt die Seite „Link abgelaufen“ mit dem Weg zurück ins Portal.
 5. Eine andere Adresse meldet sich an und sieht nichts. Ein direkter Aufruf von `/a/<id>` zeigt „nicht verfügbar“.
 6. Freigabe widerrufen. Das geöffnete Artefakt lädt nach einem Neuladen nicht mehr.
 7. `scripts/check-direct-access.sh <function-host>` meldet keinen Fehler (auch: `/api/mcp` ohne Token antwortet 401).
-9. Connector: In Claude den Connector hinzufügen (§7), mit einem Konto mit `Share.Admin` anmelden, `list_artifacts` aufrufen, ein Artefakt anlegen, eine Fassung hochladen, `preview_link` öffnen. Ein Konto ohne die Rolle bekommt kein gültiges Token bzw. 401.
+9. Connector: In Claude den Connector hinzufügen (§7), mit einem SQUER-Konto anmelden, `list_artifacts` aufrufen, ein Artefakt anlegen, eine Fassung hochladen, `preview_link` öffnen. Ein Konto ohne `Share.Admin` sieht nur Eigenes und mit ihm Geteiltes; mit der Rolle alles.
 8. PDF und Bild lassen sich ansehen.
 
 ## 7. Claude: Skill und Connector

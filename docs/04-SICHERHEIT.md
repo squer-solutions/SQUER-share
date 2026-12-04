@@ -6,17 +6,31 @@
 
 | Wer | Anmeldung | Rolle | Darf |
 |---|---|---|---|
-| Mitarbeitende mit App-Rolle `Share.Admin` | SQUER-Mandant (`aad`) | `share_admin` | alles in `/admin`: anlegen, hochladen, freigeben, widerrufen, einladen, Aufrufe sehen |
-| Externe | External ID (`externalid`), E-Mail + Einmalcode | `guest` | Liste und Öffnen der Artefakte, die ihrer Adresse aktiv freigegeben sind |
-| Mitarbeitende mit `Share.Admin` in Claude | Connector, Entra-Token mit Scope `Share.Manage` | `share_admin` | Werkzeuge aus [01 §5](01-ARCHITEKTUR.md): anlegen, hochladen, ändern, archivieren, lesen, Ablauf ändern, widerrufen; nicht einladen |
+| Admins: Mitarbeitende mit App-Rolle `Share.Admin` | SQUER-Mandant (`aad`) | `share_admin` (dazu `employee`) | alles in `/admin` über alle Artefakte: anlegen, bearbeiten, löschen, wiederherstellen, intern und extern teilen, Mitglieder ändern, Besitz übertragen; Übersichten „Externe“, „Interne“ und Papierkorb über alles |
+| Mitarbeitende: jedes Konto des SQUER-Mandanten | SQUER-Mandant (`aad`) | `employee` | `/admin` mit eigenen und mit ihnen geteilten Artefakten, je nach Rechten (Tabelle unten); neue Artefakte anlegen (sie werden Besitzer*in) |
+| Externe | External ID (`externalid`), E-Mail + Einmalcode | `guest` | **nur Lesen, immer** ([S-28](03-ENTSCHEIDUNGEN.md)): Liste und Öffnen der Artefakte, die ihrer Adresse aktiv freigegeben sind; nie bearbeiten, löschen, teilen oder Mitglied sein |
+| Mitarbeitende in Claude | Connector, Entra-Token mit Scope `Share.Manage` | `employee`, mit App-Rolle auch `share_admin` | Werkzeuge aus [01 §5](01-ARCHITEKTUR.md) mit denselben Rechten wie in `/admin`; nicht einladen |
 | alle anderen | – | – | Landeseite |
 
-- Die Rollen vergibt `/api/roles` nur aus den Claims der Anmeldung (`api/src/domain/roles.ts`). `share_admin` setzt den SQUER-Mandanten und die App-Rolle voraus; eine Anmeldung über External ID wird nie `share_admin`.
-- Die API prüft Anmeldeweg und Rolle zusammen (`api/src/platform/principal.ts`). Eine Rolle aus dem falschen Anmeldeweg zählt nicht.
-- Die Routen der Static Web App sperren `/admin`, `/api/manage/*` und `/api/me/*` zusätzlich, unabhängig von der Oberfläche.
+Rechte je Artefakt (`accessOf` in `api/src/domain/access.ts`; jede Funktion der Verwaltung und jedes Werkzeug des Connectors prüft darüber):
+
+| Recht | Admin | Besitzer*in | Mitglied „Bearbeiten“ | Mitglied „Lesen“ | „darf teilen“ zusätzlich | andere Mitarbeitende | Externe |
+|---|---|---|---|---|---|---|---|
+| ansehen (Details, Fassungen, Freigaben, Aufrufe, Vorschau) | ja | ja | ja | ja | – | nein („nicht gefunden“) | nein |
+| bearbeiten (Texte, Fassungen, Archivieren) | ja | ja | ja | nein | – | nein | nein |
+| löschen (Papierkorb) und wiederherstellen | ja | ja | ja | nein | – | nein | nein |
+| teilen: Mitglieder hinzufügen, extern einladen, Ablauf ändern, widerrufen | ja | ja | nein | nein | ja; intern höchstens mit den eigenen Rechten | nein | nein |
+| Rechte anderer ändern, Mitglieder entfernen | ja | ja | nein | nein | nein | nein | nein |
+| Besitz übertragen | ja | nein | nein | nein | nein | nein | nein |
+
+Ein Artefakt im Papierkorb sehen nur, wer es löschen darf, und dort ist nur „Wiederherstellen“ möglich.
+
+- Die Rollen vergibt `/api/roles` nur aus den Claims der Anmeldung (`api/src/domain/roles.ts`). `employee` setzt den SQUER-Mandanten voraus, `share_admin` zusätzlich die App-Rolle; eine Anmeldung über External ID wird nie `employee` oder `share_admin`.
+- Die API prüft Anmeldeweg und Rolle zusammen (`api/src/platform/principal.ts`). Eine Rolle aus dem falschen Anmeldeweg zählt nicht. `accessOf` gibt nur Anmeldungen über den SQUER-Mandanten mit internen Rollen ein Recht; eine als Mitglied eingetragene externe Adresse wirkt deshalb nie.
+- Die Routen der Static Web App sperren `/admin`, `/api/manage/*` und `/mail-redirect.html` (nur `share_admin`, `employee`) und `/api/me/*` (nur `guest`) zusätzlich, unabhängig von der Oberfläche.
 - Die Function App beantwortet jeden Aufruf, der nicht über die Static Web App kommt, mit 401 (`functionAuth` in `infra/main.bicep`). Ausnahmen sind `/api/content` und `/api/content/*`, die keinen Anmeldekopf lesen, sowie `/api/mcp` und `/api/mcp/*`, das nur ein selbst geprüftes Entra-Token gelten lässt und den Kopf `x-ms-client-principal` nie liest. `infra/tests/infra.test.mjs` prüft, dass keine andere Route unter diesen Pfaden liegt. Die CD prüft das nach jeder Auslieferung.
 - Externe können sich nicht selbst registrieren (Benutzerflow ohne Registrierung, [S-2](03-ENTSCHEIDUNGEN.md)). Konten legt nur die API beim Freigeben an. Dafür meldet sich die Identität `id-share` ohne Secret über eine föderierte Anmeldung an der App „SQUER Share Gastkonten“ an; deren Recht `User.ReadWrite.All` gilt nur im External-ID-Mandanten, der außer den Externen nur dessen Administratoren enthält. Im SQUER-Mandanten hat die App kein Recht.
-- Unbekannte, archivierte und nicht freigegebene Artefakte antworten gleich („nicht gefunden“). So lassen sich IDs nicht ausprobieren.
+- Unbekannte, archivierte, gelöschte und nicht freigegebene Artefakte antworten Externen gleich („nicht gefunden“); ebenso antwortet die Verwaltung Mitarbeitenden ohne Recht „ansehen“. So lassen sich IDs nicht ausprobieren.
 
 ## 2. Trennung der Origins
 
@@ -35,14 +49,14 @@ Die API hat kein Mailrecht. Eingeladen wird aus dem Browser der angemeldeten Per
 
 ## 3a. Connector (MCP)
 
-- Nur delegierte Tokens einer Person: App-only-Tokens haben keinen Scope und werden abgewiesen. Geprüft werden Signatur (Schlüssel des SQUER-Mandanten), Aussteller, Zielgruppe, Lebensdauer, Mandant, Scope `Share.Manage` und App-Rolle `Share.Admin` (`api/src/domain/mcpAuth.ts`, Tests in `api/tests/mcp.test.ts`).
+- Nur delegierte Tokens einer Person: App-only-Tokens haben keinen Scope und werden abgewiesen. Geprüft werden Signatur (Schlüssel des SQUER-Mandanten), Aussteller, Zielgruppe, Lebensdauer, Mandant und Scope `Share.Manage`; die App-Rolle `Share.Admin` macht die Person zum Admin, sonst ist sie `employee` (`api/src/domain/mcpAuth.ts`, Tests in `api/tests/mcp.test.ts` und `api/tests/rights.test.ts`). Externe haben kein Token des SQUER-Mandanten.
 - Ruft ein Browser auf, muss sein Origin in `MCP_ALLOWED_ORIGINS` stehen (Schutz vor DNS-Rebinding und fremden Seiten).
-- Die Werkzeuge haben keine Rechte, die die Verwaltung nicht hat, und keine zum Einladen; neue Freigaben entstehen nur mit der Einladung in der Verwaltung. Jede Änderung trägt die Adresse der Person; jeder Werkzeugaufruf steht im Log der Function App.
+- Die Werkzeuge prüfen über `accessOf` dieselben Rechte wie die Verwaltung und haben keine zum Einladen; neue Freigaben entstehen nur mit der Einladung in der Verwaltung. Jede Änderung trägt die Adresse der Person; jeder Werkzeugaufruf steht im Log der Function App.
 - Inhalte, die Claude hochlädt, laufen wie jedes Artefakt in der Sandbox des Content-Hosts.
 
 ## 4. Datenschutz
 
-Gespeichert werden E-Mail-Adressen der Empfänger, Zeitpunkte ihrer Aufrufe und wer wann eingeladen hat. Es gibt keine automatische Löschung; die Regeln dazu sind offen ([S-9](03-ENTSCHEIDUNGEN.md)). External ID speichert die Konten der Externen im eigenen Mandanten, getrennt vom SQUER-Mandanten.
+Gespeichert werden E-Mail-Adressen der Empfänger, Zeitpunkte ihrer Aufrufe, wer wann eingeladen hat und die Adressen interner Mitglieder. Gelöschte Artefakte liegen 30 Tage im Papierkorb; danach löscht die Timer-Function `purgeTrash` (täglich 02:30 UTC) Datensatz, Freigaben, Einladungen, Aufrufe, Tickets und alle Dateiversionen ([S-9](03-ENTSCHEIDUNGEN.md)). Gelöschte Blobs hält die Soft-Delete-Einstellung des Speicherkontos noch bis zu 30 Tage (`deleteRetentionPolicy` in `infra/main.bicep`). Für Aufrufe noch bestehender Artefakte gibt es keine automatische Löschung ([S-29](03-ENTSCHEIDUNGEN.md)). External ID speichert die Konten der Externen im eigenen Mandanten, getrennt vom SQUER-Mandanten.
 
 ## 5. Bekannte Grenzen
 
