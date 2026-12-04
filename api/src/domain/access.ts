@@ -1,4 +1,4 @@
-import type { Artifact, ArtifactMember, MemberAccess, Principal } from './types.js';
+import type { Artifact, ArtifactMember, MemberLevel, Principal } from './types.js';
 
 /** What one internal person may do with one artifact. Every service and MCP tool checks through this. */
 export interface Access {
@@ -8,7 +8,7 @@ export interface Access {
   edit: boolean;
   /** Move to the trash and restore from it. */
   delete: boolean;
-  /** Share internally (at most with the own rights) and with externals; change and revoke grants. */
+  /** Share internally (at most with the own level) and with externals; change and revoke grants. */
   share: boolean;
   /** Change the rights of members and remove them. */
   manageMembers: boolean;
@@ -37,13 +37,13 @@ function liveAccess(principal: Principal, artifact: Artifact): Access {
   if (isAdmin(principal) || owner) return { ...ALL, owner };
   const member = memberOf(artifact, principal.email);
   if (!member) return NONE;
-  const edit = member.access === 'edit';
-  return { view: true, edit, delete: edit, share: member.canShare, manageMembers: false, owner: false };
+  const edit = member.level === 'edit';
+  return { view: true, edit, delete: edit, share: edit || member.level === 'share', manageMembers: false, owner: false };
 }
 
 /**
- * Rights of a principal on an artifact. Admins and the owner have every right; members as given;
- * everybody else none. An artifact in the trash is visible only to those who may delete, and the
+ * Rights of a principal on an artifact. Admins and the owner have every right; members by level
+ * (read: view; share: view and share; edit: view, share, change and delete); everybody else none. An artifact in the trash is visible only to those who may delete, and the
  * only thing they can do there is restore it (delete stays true).
  */
 export function accessOf(principal: Principal, artifact: Artifact): Access {
@@ -53,14 +53,14 @@ export function accessOf(principal: Principal, artifact: Artifact): Access {
   return { ...NONE, view: live.delete, delete: live.delete, owner: live.owner };
 }
 
-const RANK: Record<MemberAccess, number> = { read: 1, edit: 2 };
+const RANK: Record<MemberLevel, number> = { read: 1, share: 2, edit: 3 };
 
 /**
- * Whether someone with these rights may add a member with the wanted rights. Owner and admins may
- * give anything; members who may share give at most their own rights.
+ * Whether someone with these rights may add a member with the wanted level. Owner and admins may
+ * give anything; members with at least "share" give at most their own level.
  */
-export function mayAddMember(access: Access, own: ArtifactMember | undefined, wanted: { access: MemberAccess; canShare: boolean }): boolean {
+export function mayAddMember(access: Access, own: ArtifactMember | undefined, wanted: MemberLevel): boolean {
   if (access.manageMembers) return true;
-  if (!access.share || !own) return false;
-  return RANK[wanted.access] <= RANK[own.access] && (!wanted.canShare || own.canShare);
+  if (!access.share || !own || RANK[own.level] < RANK.share) return false;
+  return RANK[wanted] <= RANK[own.level];
 }

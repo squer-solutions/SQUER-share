@@ -4,7 +4,8 @@ import { issuerFor, principalFromClaims, type McpAuthConfig } from '../src/domai
 import { handleRpc, parseRpc } from '../src/mcp/protocol.js';
 import { bearerToken, principalFromToken } from '../src/platform/mcpToken.js';
 import * as adminService from '../src/services/admin.js';
-import { admin, setup } from './helpers.js';
+import { addMember } from '../src/services/members.js';
+import { admin, employee, guest, setup } from './helpers.js';
 
 const TENANT = '11111111-1111-1111-1111-111111111111';
 const config: McpAuthConfig = { internalTenantId: TENANT, adminAppRole: 'Share.Admin', audience: 'mcp-client', scope: 'Share.Manage' };
@@ -119,5 +120,28 @@ describe('MCP protocol', () => {
     const revoked = JSON.parse((await call('revoke_grant', {}))?.content[0]?.text ?? '{}');
     expect(revoked.revokedBy).toBe(admin.email);
     expect((await call('change_grant_expiry', { days: 7 }))?.isError).toBe(true);
+  });
+
+  it('shows the level of members and applies it to the tools', async () => {
+    const deps = setup();
+    const artifact = await adminService.createArtifact(deps, admin, { title: 'Pitch', description: '' });
+    const grant = await adminService.grantAccess(deps, admin, artifact.id, { email: 'kunde@example.com', expiresAt: null });
+    await addMember(deps, admin, artifact.id, { email: employee.email, level: 'share' });
+    const call = async (principal: typeof admin, name: string, args: Record<string, unknown> = {}) => {
+      const answer = await handleRpc(deps, principal, rpc('tools/call', { name, arguments: { artifactId: artifact.id, ...args } })!);
+      const result = answer && 'result' in answer ? (answer.result as { content: { text: string }[]; isError: boolean }) : undefined;
+      return { isError: result?.isError, data: result?.isError ? {} : JSON.parse(result?.content[0]?.text ?? '{}') };
+    };
+    const shown = await call(employee, 'get_artifact');
+    expect(shown.data.artifact.members).toEqual([{ email: employee.email, level: 'share', addedAt: deps.clock.now().toISOString(), addedBy: admin.email }]);
+    expect(shown.data.access).toMatchObject({ view: true, share: true, edit: false, delete: false });
+    expect((await call(employee, 'change_grant_expiry', { grantId: grant.id, days: 7 })).isError).toBe(false);
+    expect((await call(employee, 'update_artifact', { title: 'x' })).isError).toBe(true);
+    expect((await call(employee, 'delete_artifact')).isError).toBe(true);
+
+    await addMember(deps, admin, artifact.id, { email: employee.email, level: 'edit' });
+    expect((await call(employee, 'update_artifact', { title: 'Neu' })).isError).toBe(false);
+    expect((await call(employee, 'revoke_grant', { grantId: grant.id })).isError).toBe(false);
+    expect((await call(guest, 'get_artifact')).isError).toBe(true);
   });
 });

@@ -55,12 +55,14 @@ export interface Artifact {
   deletedBy: string | null;
 }
 
-export type MemberAccess = 'read' | 'edit';
+/** Ascending: read (view), share (view and share), edit (everything, always including share). */
+export type MemberLevel = 'read' | 'share' | 'edit';
+
+export const MEMBER_LEVELS: readonly MemberLevel[] = ['read', 'share', 'edit'];
 
 export interface ArtifactMember {
   email: string;
-  access: MemberAccess;
-  canShare: boolean;
+  level: MemberLevel;
   addedAt: string;
   addedBy: string;
 }
@@ -156,7 +158,7 @@ export interface InternalActivity {
   deleted: boolean;
   created: boolean;
   owner: boolean;
-  memberAccess: MemberAccess | null;
+  memberLevel: MemberLevel | null;
   grantsGiven: number;
   activeGrantsGiven: number;
   invitationsSent: number;

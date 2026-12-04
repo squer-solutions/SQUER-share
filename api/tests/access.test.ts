@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { accessOf, isAdmin, isInternal, mayAddMember, type Access } from '../src/domain/access.js';
+import { memberFromRecord, membersFromRecords } from '../src/domain/members.js';
 import { isPurgeDue, purgeAt } from '../src/domain/trash.js';
-import type { Artifact, ArtifactMember, Principal } from '../src/domain/types.js';
+import type { Artifact, ArtifactMember, MemberLevel, Principal } from '../src/domain/types.js';
+import { MemoryStore } from '../src/store/memoryStore.js';
 
 const aad = (email: string, roles: Principal['roles']): Principal => ({ id: email, provider: 'aad', email, roles });
 const admin = aad('admin@squer.io', ['share_admin', 'employee']);
@@ -10,8 +12,8 @@ const stranger = aad('stranger@squer.io', ['employee']);
 const roleless = aad('reader@squer.io', []);
 const guest: Principal = { id: 'g', provider: 'externalid', email: 'kunde@example.com', roles: ['guest'] };
 
-function member(email: string, access: ArtifactMember['access'], canShare: boolean): ArtifactMember {
-  return { email, access, canShare, addedAt: '2026-12-01T00:00:00Z', addedBy: 'owner@squer.io' };
+function member(email: string, level: MemberLevel): ArtifactMember {
+  return { email, level, addedAt: '2026-12-01T00:00:00Z', addedBy: 'owner@squer.io' };
 }
 
 function artifact(deletedAt: string | null = null): Artifact {
@@ -20,12 +22,11 @@ function artifact(deletedAt: string | null = null): Artifact {
     createdAt: '2026-12-01T00:00:00Z', createdBy: 'owner@squer.io', updatedAt: '2026-12-01T00:00:00Z', updatedBy: 'owner@squer.io',
     archivedAt: null, ownerEmail: 'owner@squer.io', deletedAt, deletedBy: deletedAt ? 'owner@squer.io' : null,
     members: [
-      member('reader@squer.io', 'read', false),
-      member('readshare@squer.io', 'read', true),
-      member('editor@squer.io', 'edit', false),
-      member('editshare@squer.io', 'edit', true),
+      member('reader@squer.io', 'read'),
+      member('sharer@squer.io', 'share'),
+      member('editor@squer.io', 'edit'),
       // An external address wrongly entered as member, and one equal to a guest's address.
-      member('kunde@example.com', 'edit', true),
+      member('kunde@example.com', 'edit'),
     ],
   };
 }
@@ -39,11 +40,12 @@ describe('accessOf on a live artifact', () => {
     ['admin', admin, row(true, true, true, true, true, false)],
     ['owner', owner, row(true, true, true, true, true, true)],
     ['member read', aad('reader@squer.io', ['employee']), row(true, false, false, false, false, false)],
-    ['member read + share', aad('readshare@squer.io', ['employee']), row(true, false, false, true, false, false)],
-    ['member edit', aad('editor@squer.io', ['employee']), row(true, true, true, false, false, false)],
-    ['member edit + share', aad('editshare@squer.io', ['employee']), row(true, true, true, true, false, false)],
+    ['member share', aad('sharer@squer.io', ['employee']), row(true, false, false, true, false, false)],
+    ['member edit (always shares)', aad('editor@squer.io', ['employee']), row(true, true, true, true, false, false)],
+    ['admin who is also member read', { ...admin, email: 'reader@squer.io' }, row(true, true, true, true, true, false)],
     ['employee without membership', stranger, NONE],
     ['SQUER sign-in without internal role', roleless, NONE],
+    ['SQUER sign-in with only the guest role', aad('editor@squer.io', ['guest']), NONE],
     ['guest whose address is entered as member', guest, NONE],
   ];
   for (const [name, principal, expected] of cases) {
@@ -62,11 +64,10 @@ describe('accessOf in the trash', () => {
     expect(accessOf(owner, deleted)).toEqual(restoreOnly(true));
     expect(accessOf(admin, deleted)).toEqual(restoreOnly(false));
     expect(accessOf(aad('editor@squer.io', ['employee']), deleted)).toEqual(restoreOnly(false));
-    expect(accessOf(aad('editshare@squer.io', ['employee']), deleted)).toEqual(restoreOnly(false));
   });
-  it('hides it from readers, strangers and guests', () => {
+  it('hides it from readers, sharers, strangers and guests', () => {
     expect(accessOf(aad('reader@squer.io', ['employee']), deleted)).toEqual(NONE);
-    expect(accessOf(aad('readshare@squer.io', ['employee']), deleted)).toEqual(NONE);
+    expect(accessOf(aad('sharer@squer.io', ['employee']), deleted)).toEqual(NONE);
     expect(accessOf(stranger, deleted)).toEqual(NONE);
     expect(accessOf(guest, deleted)).toEqual(NONE);
   });
@@ -85,21 +86,65 @@ describe('externals: read only, always', () => {
 });
 
 describe('mayAddMember', () => {
+  const LEVELS: MemberLevel[] = ['read', 'share', 'edit'];
   const full = row(true, true, true, true, true, true);
-  it('lets owner and admins give any rights', () => {
-    expect(mayAddMember(full, undefined, { access: 'edit', canShare: true })).toBe(true);
+  const accessFor = (level: MemberLevel) => accessOf(aad('x@squer.io', ['employee']), { ...artifact(), members: [member('x@squer.io', level)] });
+
+  it('lets owner and admins give any level', () => {
+    for (const wanted of LEVELS) expect(mayAddMember(full, undefined, wanted)).toBe(true);
+    // An admin who is also entered as reader is not limited by that entry.
+    for (const wanted of LEVELS) expect(mayAddMember(full, member('x@squer.io', 'read'), wanted)).toBe(true);
   });
-  it('lets sharing members give at most their own rights', () => {
-    const readShare = row(true, false, false, true, false, false);
-    const own = member('readshare@squer.io', 'read', true);
-    expect(mayAddMember(readShare, own, { access: 'read', canShare: true })).toBe(true);
-    expect(mayAddMember(readShare, own, { access: 'edit', canShare: false })).toBe(false);
-    const editShare = row(true, true, true, true, false, false);
-    expect(mayAddMember(editShare, member('x@squer.io', 'edit', true), { access: 'edit', canShare: true })).toBe(true);
+
+  it('lets members give at most their own level, and only from "share" upwards', () => {
+    const allowed: Record<MemberLevel, MemberLevel[]> = { read: [], share: ['read', 'share'], edit: ['read', 'share', 'edit'] };
+    for (const own of LEVELS) {
+      for (const wanted of LEVELS) {
+        expect(mayAddMember(accessFor(own), member('x@squer.io', own), wanted), `${own} gives ${wanted}`).toBe(allowed[own].includes(wanted));
+      }
+    }
   });
-  it('refuses members without share', () => {
-    expect(mayAddMember(row(true, true, true, false, false, false), member('x@squer.io', 'edit', false), { access: 'read', canShare: false }))
-      .toBe(false);
+
+  it('refuses whoever is no member or has no share right', () => {
+    const shareRight = row(true, false, false, true, false, false);
+    expect(mayAddMember(shareRight, undefined, 'read')).toBe(false);
+    expect(mayAddMember(shareRight, member('x@squer.io', 'read'), 'read')).toBe(false);
+    expect(mayAddMember(row(true, false, false, false, false, false), member('x@squer.io', 'edit'), 'read')).toBe(false);
+    expect(mayAddMember(NONE, member('x@squer.io', 'edit'), 'read')).toBe(false);
+  });
+});
+
+describe('members written before the three levels', () => {
+  const base = { email: 'x@squer.io', addedAt: '2026-12-01T00:00:00Z', addedBy: 'owner@squer.io' };
+  const cases: [string, object, MemberLevel | undefined][] = [
+    ['read without share', { ...base, access: 'read', canShare: false }, 'read'],
+    ['read without the canShare field', { ...base, access: 'read' }, 'read'],
+    ['read + share', { ...base, access: 'read', canShare: true }, 'share'],
+    ['edit without share', { ...base, access: 'edit', canShare: false }, 'edit'],
+    ['edit + share', { ...base, access: 'edit', canShare: true }, 'edit'],
+    ['current format wins over old fields', { ...base, level: 'read', access: 'edit', canShare: true }, 'read'],
+    ['current format share', { ...base, level: 'share' }, 'share'],
+    ['unknown level', { ...base, level: 'owner', access: 'edit' }, undefined],
+    ['unknown access', { ...base, access: 'admin', canShare: true }, undefined],
+    ['no rights at all', base, undefined],
+  ];
+  for (const [name, record, level] of cases) {
+    it(name, () => expect(memberFromRecord(record)).toEqual(level === undefined ? undefined : { ...base, level }));
+  }
+
+  it('drops unusable entries and returns only the current format', () => {
+    expect(membersFromRecords('x')).toEqual([]);
+    expect(membersFromRecords([null, 'x', { access: 'edit' }, { ...base, access: 'read', canShare: true }])).toEqual([{ ...base, level: 'share' }]);
+  });
+
+  it('is applied by the memory store on read and write', async () => {
+    const store = new MemoryStore();
+    const old = [{ ...base, access: 'read', canShare: true }, { ...base, email: 'y@squer.io', access: 'edit', canShare: false }];
+    await store.putArtifact({ ...artifact(), members: old as unknown as ArtifactMember[] });
+    const expected = [{ ...base, level: 'share' }, { ...base, email: 'y@squer.io', level: 'edit' }];
+    expect((await store.getArtifact('a'))?.members).toEqual(expected);
+    expect((await store.listArtifacts())[0]?.members).toEqual(expected);
+    expect(accessOf(aad('x@squer.io', ['employee']), (await store.listArtifacts())[0] ?? artifact()).share).toBe(true);
   });
 });
 

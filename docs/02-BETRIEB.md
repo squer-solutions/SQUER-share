@@ -101,7 +101,7 @@ Application Insights `appi-share` (Fehler der Functions), Budget `budget-share` 
 ## 6. Abnahme nach der Einrichtung
 
 1. Ein SQUER-Konto ohne App-Rolle kommt nach dem SQUER-Login in `/admin`, Kopfzeile „Mitarbeiter*in“, und sieht nur eigene und mit ihm geteilte Artefakte. Ein Konto mit `Share.Admin` sieht „Admin“ und alle Artefakte (Filter „Alle“). Eine externe Anmeldung erreicht `/admin` und `/api/manage/*` nicht.
-1a. Intern teilen: Admin oder Besitzer*in teilt ein Artefakt mit „Lesen“ an eine Kollegin; sie sieht es unter „Mit mir geteilt“, ohne Knöpfe zum Bearbeiten, Löschen und Teilen. Mit „Bearbeiten“ und „darf teilen“ erscheinen die Knöpfe.
+1a. Intern teilen: Admin oder Besitzer*in teilt ein Artefakt mit „Lesen“ an eine Kollegin; sie sieht es unter „Mit mir geteilt“, ohne Knöpfe zum Bearbeiten, Löschen und Teilen. Mit „Lesen + Teilen“ erscheinen die Knöpfe zum Teilen und Einladen, mit „Bearbeiten“ alle.
 1b. Papierkorb: Artefakt löschen; ein eingeladener Externer sieht es sofort nicht mehr. In „Papierkorb“ steht das Datum der endgültigen Löschung; „Wiederherstellen“ macht es wieder sichtbar. Nach 30 Tagen zeigt das Log der Function App `trash purged` mit der ID.
 2. In Claude mit dem Skill ein Artefakt in vier Fassungen exportieren und mit „Export aus Claude hochladen“ auf einmal hochladen. Die Vorschau jeder Fassung öffnet den Betrachter im Portal (Leiste, darunter das Artefakt im Rahmen), im Design aus Claude; die Adresszeile bleibt beim Portal; CDN-Skripte laden, `fetch` nach außen ist blockiert. Die Handy-Fassung erscheint am Desktop im Rahmen.
 3. Eine private Testadresse einladen (30 Tage). Die Mail kommt aus dem eigenen Postfach und liegt in den Gesendeten Elementen.

@@ -29,16 +29,18 @@ export interface ArtifactVariant {
   uploadedBy: string;
 }
 
-/** read: view details and preview. edit: also change texts and files, and move to the trash. */
-export type MemberAccess = 'read' | 'edit';
+/**
+ * Three levels, ascending. read: view details and preview. share: also share internally (at most
+ * with the own level) and with externals. edit: everything, change texts and files, move to the
+ * trash, and always share.
+ */
+export type MemberLevel = 'read' | 'share' | 'edit';
 
 /** An internal person an artifact is shared with inside SQUER. */
 export interface ArtifactMember {
   /** Lower-case address; access arises only for a SQUER-tenant sign-in with exactly this address. */
   email: string;
-  access: MemberAccess;
-  /** May share the artifact internally (at most with the own rights) and with externals. */
-  canShare: boolean;
+  level: MemberLevel;
   addedAt: string;
   addedBy: string;
 }

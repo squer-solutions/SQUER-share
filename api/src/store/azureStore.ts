@@ -1,6 +1,7 @@
 import { odata, TableClient, type TableEntityResult } from '@azure/data-tables';
 import { DefaultAzureCredential, type TokenCredential } from '@azure/identity';
 import { BlobServiceClient, type ContainerClient } from '@azure/storage-blob';
+import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ArtifactMember, ArtifactVariant, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
 import { parseVariant, type VariantKey } from '../domain/variants.js';
@@ -61,21 +62,10 @@ function toVariants(json: string): ArtifactVariant[] {
   }
 }
 
-function toMember(value: unknown): ArtifactMember | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const item = value as Record<string, unknown>;
-  const email = text(item, 'email');
-  const access = text(item, 'access');
-  if (email === '' || (access !== 'read' && access !== 'edit')) return undefined;
-  return { email, access, canShare: item.canShare === true, addedAt: text(item, 'addedAt'), addedBy: text(item, 'addedBy') };
-}
-
 function toMembers(json: string): ArtifactMember[] {
   if (json === '') return [];
   try {
-    const parsed: unknown = JSON.parse(json);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(toMember).filter((item): item is ArtifactMember => item !== undefined);
+    return membersFromRecords(JSON.parse(json));
   } catch {
     return [];
   }

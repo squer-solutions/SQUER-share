@@ -1,7 +1,7 @@
 import { memberOf, mayAddMember } from '../domain/access.js';
 import { ShareError } from '../domain/errors.js';
 import { isValidEmail, normalizeEmail } from '../domain/grants.js';
-import type { Artifact, ArtifactMember, MemberAccess, Principal } from '../domain/types.js';
+import type { Artifact, ArtifactMember, MemberLevel, Principal } from '../domain/types.js';
 import { requireAccess, type AdminDeps } from './admin.js';
 
 /**
@@ -11,8 +11,7 @@ import { requireAccess, type AdminDeps } from './admin.js';
  */
 export interface MemberInput {
   email: string;
-  access: MemberAccess;
-  canShare: boolean;
+  level: MemberLevel;
 }
 
 function checkedEmail(value: string): string {
@@ -28,22 +27,21 @@ async function save(deps: AdminDeps, principal: Principal, artifact: Artifact, m
 }
 
 /**
- * Owner and admins add anyone with any rights. Members who may share add new members with at most
- * their own rights; changing someone who is already a member stays with owner and admins.
+ * Owner and admins add anyone with any level. Members with "share" or "edit" add new members with
+ * at most their own level; changing someone who is already a member stays with owner and admins.
  */
 export async function addMember(deps: AdminDeps, principal: Principal, artifactId: string, input: MemberInput): Promise<Artifact> {
   const { artifact, access } = await requireAccess(deps.store, principal, artifactId, 'share');
   const email = checkedEmail(input.email);
   if (email === artifact.ownerEmail) throw new ShareError('invalid', 'the owner has every right already');
-  if (!mayAddMember(access, memberOf(artifact, principal.email), input)) {
-    throw new ShareError('forbidden', 'members share with at most their own rights');
+  if (!mayAddMember(access, memberOf(artifact, principal.email), input.level)) {
+    throw new ShareError('forbidden', 'members share with at most their own level');
   }
   const existing = memberOf(artifact, email);
   if (existing && !access.manageMembers) throw new ShareError('forbidden', 'only owner and admins change members');
   const member: ArtifactMember = {
     email,
-    access: input.access,
-    canShare: input.canShare,
+    level: input.level,
     addedAt: existing?.addedAt ?? deps.clock.now().toISOString(),
     addedBy: existing?.addedBy ?? principal.email,
   };
@@ -57,7 +55,7 @@ export async function changeMember(
   const email = checkedEmail(input.email);
   const existing = memberOf(artifact, email);
   if (!existing) throw new ShareError('not_found', 'member not found');
-  const changed: ArtifactMember = { ...existing, access: input.access, canShare: input.canShare };
+  const changed: ArtifactMember = { ...existing, level: input.level };
   return save(deps, principal, artifact, artifact.members.map((item) => (item.email === email ? changed : item)));
 }
 

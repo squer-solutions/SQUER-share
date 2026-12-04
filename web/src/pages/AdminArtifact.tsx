@@ -211,7 +211,7 @@ export function AdminArtifact({ id, me }: { id: string; me: Me }) {
       </div>
       <p className="small muted">
         {t('detailOwner', { email: artifact.ownerEmail })}
-        {' · '}{t(access.owner ? 'detailYouOwner' : access.manageMembers ? 'detailYouAdmin' : access.edit ? 'detailYouEdit' : 'detailYouRead')}
+        {' · '}{t(access.owner ? 'detailYouOwner' : access.manageMembers ? 'detailYouAdmin' : access.edit ? 'detailYouEdit' : access.share ? 'detailYouShare' : 'detailYouRead')}
       </p>
       {deleted && artifact.deletedAt && (
         <p className="warnbox">{t('detailDeletedHint', { date: formatDate(language, purgeDate(artifact.deletedAt)), by: artifact.deletedBy ?? '' })}</p>

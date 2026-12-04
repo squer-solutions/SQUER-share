@@ -1,7 +1,7 @@
 import { accessOf, type Access } from '../domain/access.js';
 import { grantStatus, type GrantStatus } from '../domain/grants.js';
 import type { Clock, ShareStore } from '../domain/ports.js';
-import type { Artifact, Grant, Invitation, MemberAccess, Principal, ViewEvent } from '../domain/types.js';
+import type { Artifact, Grant, Invitation, MemberLevel, Principal, ViewEvent } from '../domain/types.js';
 
 /**
  * Overviews for the administration: who outside can see what, and who inside shared what. Each
@@ -41,8 +41,8 @@ export interface InternalActivity {
   deleted: boolean;
   created: boolean;
   owner: boolean;
-  /** Rights as an internal member; null when the person is no member. */
-  memberAccess: MemberAccess | null;
+  /** Level as an internal member; null when the person is no member. */
+  memberLevel: MemberLevel | null;
   grantsGiven: number;
   activeGrantsGiven: number;
   invitationsSent: number;
@@ -157,7 +157,7 @@ export async function internalOverview(store: ShareStore, clock: Clock, viewer: 
         deleted: artifact?.deletedAt != null,
         created: artifact?.createdBy === email,
         owner: artifact?.ownerEmail === email,
-        memberAccess: artifact?.members.find((member) => member.email === email)?.access ?? null,
+        memberLevel: artifact?.members.find((member) => member.email === email)?.level ?? null,
         grantsGiven: given.length,
         activeGrantsGiven: given.filter((grant) => grantStatus(grant, now) === 'active').length,
         invitationsSent: data.invitations.filter((item) => item.artifactId === id && item.sentBy === email).length,
