@@ -8,7 +8,8 @@ import * as members from '../../api/src/services/members.js';
 import * as trash from '../../api/src/services/trash.js';
 import { fileForTicket } from '../../api/src/services/content.js';
 import { listForGuest, openArtifact } from '../../api/src/services/guest.js';
-import { externalOverview, internalOverview } from '../../api/src/services/overview.js';
+import { usersOverview } from '../../api/src/services/overview.js';
+import * as people from '../../api/src/services/people.js';
 import { openForInternal } from '../../api/src/services/viewer.js';
 import { parseVariant } from '../../api/src/domain/variants.js';
 import { MemoryDirectory } from '../../api/src/store/memoryDirectory.js';
@@ -63,7 +64,9 @@ async function seed(): Promise<void> {
   await admin.revokeGrant(deps, DEMO_ADMIN, pitch.id, g3.id);
   await admin.recordInvitation(deps, DEMO_ADMIN, pitch.id, g1.id);
   await admin.recordInvitation(deps, OTHER_ADMIN, pitch.id, g2.id);
-  await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(14) });
+  // Ends within seven days: shown as "läuft ab am …" in the user list, with "Verlängern" in the menu.
+  await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(5) });
+  await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: 'demo.kollege@squer.io', level: 'share' });
   const seen = [
     [g1, DEMO_GUEST.email, 'de-desktop', 26], [g1, DEMO_GUEST.email, 'de-mobile', 3], [g2, 'thomas.berger@example.com', 'en-desktop', 50],
   ] as const;
@@ -78,13 +81,15 @@ async function seed(): Promise<void> {
   await admin.recordInvitation(deps, OTHER_ADMIN, offer.id, g4.id);
   const expired = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(1) });
   await store.putGrant({ ...expired, expiresAt: new Date(Date.now() - 2 * DAY).toISOString() });
+  const past = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: 'frueher.kunde@example.com', expiresAt: daysFromNow(1) });
+  await store.putGrant({ ...past, expiresAt: new Date(Date.now() - 20 * DAY).toISOString() });
 
   const diagram = await admin.createArtifact(deps, DEMO_ADMIN, {
     title: 'Architekturskizze', description: 'Zielbild als Grafik.', titleEn: 'Architecture sketch', descriptionEn: 'Target picture as a graphic.',
   });
   await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'de-desktop', 'architektur.svg', encode(diagramSvg));
   await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'en-desktop', 'architecture.svg', encode(diagramSvgEn));
-  const g5 = await admin.grantAccess(deps, DEMO_ADMIN, diagram.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(7) });
+  const g5 = await admin.grantAccess(deps, DEMO_ADMIN, diagram.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(21) });
   await admin.recordInvitation(deps, DEMO_ADMIN, diagram.id, g5.id);
   // Opened after the upload: no mark in the list of the external person, only "expires soon".
   await store.addView({ id: ids.id(), artifactId: diagram.id, grantId: g5.id, variant: 'de-desktop', email: DEMO_GUEST.email, at: new Date().toISOString() });
@@ -175,8 +180,11 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   if (path.startsWith('/api/manage/')) {
     if (me.provider !== 'aad' || !(me.roles.includes('share_admin') || me.roles.includes('employee'))) return respond(403, { error: 'forbidden' });
     const body = await readBody(init);
-    if (path === '/api/manage/overview/externals') return respond(200, { items: await externalOverview(store, clock, me) });
-    if (path === '/api/manage/overview/internals') return respond(200, { items: await internalOverview(store, clock, me) });
+    if (path === '/api/manage/overview/users') return respond(200, { items: await usersOverview(store, clock, me) });
+    if (path === '/api/manage/people/revoke') return respond(200, await people.revokeAllGrants(deps, me, str(body.email)));
+    if (path === '/api/manage/people/expiry') return respond(200, await people.changeAllExpiries(deps, me, str(body.email), expiry(body.expiresAt)));
+    if (path === '/api/manage/people/extend') return respond(200, await people.extendExpiring(deps, me, str(body.email), body.days === 90 ? 90 : 30));
+    if (path === '/api/manage/people/remove-member') return respond(200, await people.removeFromAll(deps, me, str(body.email)));
     if (path === '/api/manage/trash') return respond(200, { items: await trash.listTrash(deps, me) });
     if (path === '/api/manage/artifacts') {
       const filter = url.searchParams.get('filter');

@@ -1,6 +1,6 @@
 import type {
-  Artifact, ArtifactDetails, ArtifactSummary, Device, ExternalPerson, Grant, GuestArtifact, InternalPerson, Language, ListFilter, Me,
-  MemberLevel, OpenedArtifact, TrashItem, VariantKey,
+  Artifact, ArtifactDetails, ArtifactSummary, BulkResult, Device, Grant, GuestArtifact, Language, ListFilter, Me,
+  MemberLevel, OpenedArtifact, TrashItem, UserPerson, VariantKey,
 } from './types.js';
 
 export class ApiError extends Error {
@@ -80,6 +80,13 @@ export const adminApi = {
   moveToTrash: (id: string) => call<Artifact>('POST', `${base(id)}/trash`),
   restore: (id: string) => call<Artifact>('DELETE', `${base(id)}/trash`),
   trash: () => call<{ items: TrashItem[] }>('GET', '/api/manage/trash').then((data) => data.items),
-  externals: () => call<{ items: ExternalPerson[] }>('GET', '/api/manage/overview/externals').then((data) => data.items),
-  internals: () => call<{ items: InternalPerson[] }>('GET', '/api/manage/overview/internals').then((data) => data.items),
+  users: () => call<{ items: UserPerson[] }>('GET', '/api/manage/overview/users').then((data) => data.items),
+};
+
+/** Actions on all artifacts of one person; the API changes only what the signed-in person may change. */
+export const peopleApi = {
+  revokeAll: (email: string) => call<BulkResult>('POST', '/api/manage/people/revoke', { email }),
+  changeExpiry: (email: string, expiresAt: string | null) => call<BulkResult>('POST', '/api/manage/people/expiry', { email, expiresAt }),
+  extend: (email: string, days: 30 | 90) => call<BulkResult>('POST', '/api/manage/people/extend', { email, days }),
+  removeMember: (email: string) => call<BulkResult>('POST', '/api/manage/people/remove-member', { email }),
 };

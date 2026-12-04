@@ -25,8 +25,11 @@ describe('router', () => {
     expect(parseRoute(`/admin/a/${ID}/vorschau/de-tablet`)).toEqual({ page: 'unknown' });
     expect(parseRoute('/admin')).toEqual({ page: 'adminList' });
     expect(parseRoute(`/admin/a/${ID}`)).toEqual({ page: 'adminArtifact', id: ID });
-    expect(parseRoute('/admin/externe')).toEqual({ page: 'externals' });
-    expect(parseRoute('/admin/interne')).toEqual({ page: 'internals' });
+    expect(parseRoute('/admin/benutzer')).toEqual({ page: 'users', kind: 'all' });
+    expect(parseRoute('/admin/benutzer/')).toEqual({ page: 'users', kind: 'all' });
+    expect(parseRoute('/admin/benutzer/extern')).toEqual({ page: 'users', kind: 'external' });
+    expect(parseRoute('/admin/benutzer/intern')).toEqual({ page: 'users', kind: 'internal' });
+    expect(parseRoute('/admin/benutzer/alle')).toEqual({ page: 'unknown' });
     expect(parseRoute('/admin/papierkorb')).toEqual({ page: 'trash' });
     expect(parseRoute('/a/../admin')).toEqual({ page: 'unknown' });
   });

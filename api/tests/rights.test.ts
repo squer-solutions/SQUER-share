@@ -6,7 +6,6 @@ import * as adminService from '../src/services/admin.js';
 import { fileForTicket } from '../src/services/content.js';
 import { listForGuest, openArtifact } from '../src/services/guest.js';
 import { addMember, changeMember, removeMember } from '../src/services/members.js';
-import { externalOverview, internalOverview } from '../src/services/overview.js';
 import { listTrash, moveToTrash, purgeExpiredTrash, restoreFromTrash } from '../src/services/trash.js';
 import { admin, colleague, employee, guest, outsider, setup } from './helpers.js';
 
@@ -46,22 +45,6 @@ describe('lists per role', () => {
     await expect(adminService.artifactDetails(deps, employee, 'unknown')).rejects.toMatchObject({ code: 'not_found' });
     await expect(adminService.artifactDetails(deps, guest, foreign.id)).rejects.toMatchObject({ code: 'not_found' });
     expect((await adminService.artifactDetails(deps, admin, foreign.id)).access.view).toBe(true);
-  });
-
-  it('filters the overviews of externals and internals', async () => {
-    const { deps, own, foreign } = await world();
-    await adminService.grantAccess(deps, employee, own.id, { email: guest.email, expiresAt: null });
-    await adminService.grantAccess(deps, colleague, foreign.id, { email: 'geheim@example.com', expiresAt: null });
-    const externals = (await externalOverview(deps.store, deps.clock, employee)).map((item) => item.email);
-    expect(externals).toEqual([guest.email]);
-    expect((await externalOverview(deps.store, deps.clock, admin)).map((item) => item.email).sort())
-      .toEqual(['geheim@example.com', guest.email].sort());
-    const internals = await internalOverview(deps.store, deps.clock, employee);
-    const ben = internals.find((item) => item.email === colleague.email);
-    expect(ben?.activities.map((item) => item.artifactTitle).sort()).toEqual(['Geteilt']);
-    const eva = internals.find((item) => item.email === employee.email);
-    expect(eva?.activities.find((item) => item.artifactTitle === 'Geteilt')?.memberLevel).toBe('read');
-    expect(await externalOverview(deps.store, deps.clock, guest)).toEqual([]);
   });
 });
 

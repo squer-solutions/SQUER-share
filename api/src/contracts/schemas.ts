@@ -50,3 +50,9 @@ export const member = z.object({
 });
 
 export const changeOwner = z.object({ email: z.string().trim().min(3).max(254) });
+
+/** Actions of the page "Benutzer" on all artifacts of one person; the address travels in the body, never in the URL. */
+const personEmail = z.string().trim().min(3).max(254);
+export const personRef = z.object({ email: personEmail });
+export const personExpiry = z.object({ email: personEmail, expiresAt: isoDate.nullable() });
+export const personExtend = z.object({ email: personEmail, days: z.union([z.literal(30), z.literal(90)]) });

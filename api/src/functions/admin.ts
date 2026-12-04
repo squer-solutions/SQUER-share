@@ -6,7 +6,6 @@ import { deps } from '../platform/deps.js';
 import { INTERNAL, json, readJson, withRole } from '../platform/http.js';
 import * as admin from '../services/admin.js';
 import * as members from '../services/members.js';
-import { externalOverview, internalOverview } from '../services/overview.js';
 import * as trash from '../services/trash.js';
 import { openForInternal } from '../services/viewer.js';
 
@@ -129,26 +128,6 @@ app.http('adminInvitation', {
     const artifactId = param(request, 'artifactId');
     const grantId = param(request, 'grantId');
     return json(201, await admin.recordInvitation(deps(), principal, artifactId, grantId));
-  }),
-});
-
-app.http('adminOverviewExternals', {
-  methods: ['GET'],
-  route: 'manage/overview/externals',
-  authLevel: 'anonymous',
-  handler: withRole(INTERNAL, async ({ principal }) => {
-    const { store, clock } = deps();
-    return json(200, { items: await externalOverview(store, clock, principal) });
-  }),
-});
-
-app.http('adminOverviewInternals', {
-  methods: ['GET'],
-  route: 'manage/overview/internals',
-  authLevel: 'anonymous',
-  handler: withRole(INTERNAL, async ({ principal }) => {
-    const { store, clock } = deps();
-    return json(200, { items: await internalOverview(store, clock, principal) });
   }),
 });
 
