@@ -21,9 +21,9 @@ const VIEWS: { role: DemoRole; label: string; start: string }[] = [
 function Demo() {
   const [role, setRoleState] = useState<DemoRole>(getRole());
 
-  function switchTo(next: DemoRole) {
+  function switchTo(next: DemoRole, target?: string) {
     setRole(next);
-    navigate(VIEWS.find((view) => view.role === next)?.start ?? '/');
+    navigate(target ?? VIEWS.find((view) => view.role === next)?.start ?? '/');
     setRoleState(next);
   }
 
@@ -34,8 +34,10 @@ function Demo() {
       const href = link?.getAttribute('href') ?? '';
       if (!href.startsWith('/.auth/')) return;
       event.preventDefault();
-      if (href.startsWith('/.auth/login/externalid')) switchTo('guest');
-      else if (href.startsWith('/.auth/login/aad')) switchTo('employee');
+      // Like the real sign-in: back to the page the link names (post_login_redirect_uri).
+      const target = new URLSearchParams(href.split('?')[1] ?? '').get('post_login_redirect_uri') ?? undefined;
+      if (href.startsWith('/.auth/login/externalid')) switchTo('guest', target);
+      else if (href.startsWith('/.auth/login/aad')) switchTo('employee', target);
       else switchTo('anonymous');
     };
     document.addEventListener('click', onClick, true);

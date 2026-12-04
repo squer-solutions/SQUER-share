@@ -1,6 +1,7 @@
 import { odata, TableClient, type TableEntityResult } from '@azure/data-tables';
 import { DefaultAzureCredential, type TokenCredential } from '@azure/identity';
 import { BlobServiceClient, type ContainerClient } from '@azure/storage-blob';
+import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ArtifactMember, ArtifactVariant, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
 import { parseVariant, type VariantKey } from '../domain/variants.js';
@@ -61,21 +62,10 @@ function toVariants(json: string): ArtifactVariant[] {
   }
 }
 
-function toMember(value: unknown): ArtifactMember | undefined {
-  if (typeof value !== 'object' || value === null) return undefined;
-  const item = value as Record<string, unknown>;
-  const email = text(item, 'email');
-  const access = text(item, 'access');
-  if (email === '' || (access !== 'read' && access !== 'edit')) return undefined;
-  return { email, access, canShare: item.canShare === true, addedAt: text(item, 'addedAt'), addedBy: text(item, 'addedBy') };
-}
-
 function toMembers(json: string): ArtifactMember[] {
   if (json === '') return [];
   try {
-    const parsed: unknown = JSON.parse(json);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.map(toMember).filter((item): item is ArtifactMember => item !== undefined);
+    return membersFromRecords(JSON.parse(json));
   } catch {
     return [];
   }
@@ -139,6 +129,10 @@ function toInvitation(entity: TableEntityResult<Entity>): Invitation {
 
 function isNotFound(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'statusCode' in error && error.statusCode === 404;
+}
+
+function isPreconditionFailed(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'statusCode' in error && error.statusCode === 412;
 }
 
 async function collect<T>(iterator: AsyncIterable<TableEntityResult<Entity>>, map: (e: TableEntityResult<Entity>) => T) {
@@ -282,6 +276,7 @@ export class AzureStore implements ShareStore {
       variant: ticket.variant,
       email: ticket.email,
       expiresAt: ticket.expiresAt,
+      firstUsedAt: ticket.firstUsedAt ?? '',
     });
   }
 
@@ -298,7 +293,31 @@ export class AzureStore implements ShareStore {
       variant,
       email: text(entity, 'email'),
       expiresAt: text(entity, 'expiresAt'),
+      firstUsedAt: optional(entity, 'firstUsedAt'),
     };
+  }
+
+  /**
+   * Conditional merge with the ETag that was read: of parallel calls only one passes, the others get
+   * 412 and read the value the winner wrote. Two rounds suffice, because firstUsedAt is written once.
+   */
+  async markTicketUsed(token: string, usedAt: string): Promise<string | undefined> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const entity = await this.get(this.tables.tickets, PARTITION.tickets, token);
+      if (!entity) return undefined;
+      const stored = text(entity, 'firstUsedAt');
+      if (stored !== '') return stored;
+      try {
+        await this.tables.tickets.updateEntity(
+          { partitionKey: PARTITION.tickets, rowKey: token, firstUsedAt: usedAt }, 'Merge', { etag: entity.etag },
+        );
+        return usedAt;
+      } catch (error) {
+        if (isNotFound(error)) return undefined;
+        if (!isPreconditionFailed(error)) throw error;
+      }
+    }
+    throw new Error('ticket could not be marked as used');
   }
 
   /** Deletes every entity of a query; deleting one that is already gone counts as done. */

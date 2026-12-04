@@ -29,16 +29,18 @@ export interface ArtifactVariant {
   uploadedBy: string;
 }
 
-/** read: view details and preview. edit: also change texts and files, and move to the trash. */
-export type MemberAccess = 'read' | 'edit';
+/**
+ * Three levels, ascending. read: view details and preview. share: also share internally (at most
+ * with the own level) and with externals. edit: everything, change texts and files, move to the
+ * trash, and always share.
+ */
+export type MemberLevel = 'read' | 'share' | 'edit';
 
 /** An internal person an artifact is shared with inside SQUER. */
 export interface ArtifactMember {
   /** Lower-case address; access arises only for a SQUER-tenant sign-in with exactly this address. */
   email: string;
-  access: MemberAccess;
-  /** May share the artifact internally (at most with the own rights) and with externals. */
-  canShare: boolean;
+  level: MemberLevel;
   addedAt: string;
   addedBy: string;
 }
@@ -97,7 +99,11 @@ export interface Invitation {
   sentBy: string;
 }
 
-/** Short-lived ticket that lets the content host deliver exactly one file to exactly one viewer. */
+/**
+ * Short-lived ticket that lets the content host deliver exactly one file to exactly one viewer,
+ * once: it must be redeemed before expiresAt and is used up shortly after its first delivery
+ * (domain/content.ts, ticketState).
+ */
 export interface ContentTicket {
   token: string;
   artifactId: string;
@@ -105,7 +111,10 @@ export interface ContentTicket {
   purpose: 'view' | 'preview';
   variant: VariantKey;
   email: string;
+  /** Until when the first delivery must happen. */
   expiresAt: string;
+  /** Time of the first delivery; null while unused. */
+  firstUsedAt: string | null;
 }
 
 export interface StoredFile {

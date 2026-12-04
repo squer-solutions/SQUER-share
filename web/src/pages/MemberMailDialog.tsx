@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useI18n, type Language } from '../i18n/index.js';
+import { translate, useI18n, type Language } from '../i18n/index.js';
 import { bodyToHtml, draftMemberMail } from '../lib/invitation.js';
 import { mailConfigured, sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
 import { portalUrl } from '../lib/portal.js';
@@ -25,7 +25,7 @@ export function MemberMailDialog({ artifact, member, senderEmail, onClose }: Pro
     language,
     title: localized(language, artifact.title, artifact.titleEn),
     link,
-    rights: [t(`memberAccess_${member.access}`), member.canShare ? t('membersCanShare') : ''].filter(Boolean).join(', '),
+    rights: translate(language, `memberAccess_${member.level}`),
     sender: senderEmail,
   });
   const [language, setLanguage] = useState<Language>(uiLanguage);

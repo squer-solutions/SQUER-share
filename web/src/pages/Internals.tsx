@@ -50,7 +50,7 @@ export function Internals() {
                         {item.artifactTitle}{' '}
                         {item.owner && <span className="tag brand">{t('membersOwner')}</span>}{' '}
                         {!item.owner && item.created && <span className="tag brand">{t('intCreatedTag')}</span>}{' '}
-                        {item.memberAccess && <span className="tag">{t('intMemberTag', { access: t(`memberAccess_${item.memberAccess}`) })}</span>}{' '}
+                        {item.memberLevel && <span className="tag">{t('intMemberTag', { access: t(`memberAccess_${item.memberLevel}`) })}</span>}{' '}
                         {item.grantsGiven > 0 && <span className="tag">{t('intSharedTag')}</span>}{' '}
                         {item.archived && <span className="tag">{t('adminArchived')}</span>}
                         {item.deleted && <span className="tag revoked">{t('trashTag')}</span>}

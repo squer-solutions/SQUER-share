@@ -16,7 +16,6 @@ export default defineConfig({
       { find: /^\.\/lib\/router\.js$/, replacement: demo('router.ts') },
       { find: /^\.\.\/lib\/mail\.js$/, replacement: demo('mail.ts') },
       { find: /^\.\.\/lib\/portal\.js$/, replacement: demo('portal.ts') },
-      { find: /^\.\.\/lib\/opener\.js$/, replacement: demo('opener.ts') },
     ],
   },
   server: { fs: { allow: ['..', '../../api'] } },

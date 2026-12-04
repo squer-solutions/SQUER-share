@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ShareError } from '../src/domain/errors.js';
 import * as adminService from '../src/services/admin.js';
-import { fileForTicket } from '../src/services/content.js';
+import { TICKET_GRACE_MS, TICKET_REDEEM_WINDOW_MS } from '../src/domain/content.js';
+import { deliver, fileForTicket } from '../src/services/content.js';
 import { listForGuest, openArtifact } from '../src/services/guest.js';
 import { admin, guest, otherGuest, setup } from './helpers.js';
 
@@ -59,11 +60,92 @@ describe('guest access', () => {
     expect(await fileForTicket(deps.store, deps.clock, tokenOf(opened.contentUrl))).toBeUndefined();
   });
 
-  it('lets tickets expire after ten minutes', async () => {
+  it('rejects a ticket that was not redeemed within 60 seconds', async () => {
     const { deps, artifact } = await sharedArtifact();
-    const opened = await openArtifact(deps, guest, artifact.id, wish);
-    deps.advance(10 * 60 * 1000);
-    expect(await fileForTicket(deps.store, deps.clock, tokenOf(opened.contentUrl))).toBeUndefined();
+    const late = tokenOf((await openArtifact(deps, guest, artifact.id, wish)).contentUrl);
+    deps.advance(TICKET_REDEEM_WINDOW_MS);
+    expect(await fileForTicket(deps.store, deps.clock, late)).toBeUndefined();
+    expect((await deps.store.getTicket(late))?.firstUsedAt).toBeNull();
+
+    const inTime = tokenOf((await openArtifact(deps, guest, artifact.id, wish)).contentUrl);
+    deps.advance(TICKET_REDEEM_WINDOW_MS - 1);
+    expect(await fileForTicket(deps.store, deps.clock, inTime)).toBeDefined();
+  });
+
+  it('delivers a ticket once, with a grace period of 20 seconds after the first delivery', async () => {
+    const { deps, artifact } = await sharedArtifact();
+    const token = tokenOf((await openArtifact(deps, guest, artifact.id, wish)).contentUrl);
+    deps.advance(50 * 1000);
+    expect(await fileForTicket(deps.store, deps.clock, token)).toBeDefined();
+    const firstUsedAt = deps.clock.now().toISOString();
+    expect((await deps.store.getTicket(token))?.firstUsedAt).toBe(firstUsedAt);
+
+    // Past the redeem window, but within the grace period: range requests and double requests pass.
+    deps.advance(TICKET_GRACE_MS - 1);
+    expect(await fileForTicket(deps.store, deps.clock, token)).toBeDefined();
+    expect((await deps.store.getTicket(token))?.firstUsedAt).toBe(firstUsedAt);
+
+    deps.advance(1);
+    expect(await fileForTicket(deps.store, deps.clock, token)).toBeUndefined();
+    deps.advance(60 * 60 * 1000);
+    expect(await fileForTicket(deps.store, deps.clock, token)).toBeUndefined();
+  });
+
+  it('marks a ticket once when it is redeemed in parallel', async () => {
+    const { deps, artifact } = await sharedArtifact();
+    const token = tokenOf((await openArtifact(deps, guest, artifact.id, wish)).contentUrl);
+    const files = await Promise.all(Array.from({ length: 8 }, () => fileForTicket(deps.store, deps.clock, token)));
+    expect(files.every((file) => file !== undefined)).toBe(true);
+    const firstUsedAt = (await deps.store.getTicket(token))?.firstUsedAt;
+    expect(firstUsedAt).toBe(deps.clock.now().toISOString());
+
+    // A later mark never moves the first use, so the grace period cannot be extended.
+    deps.advance(5 * 1000);
+    expect(await deps.store.markTicketUsed(token, deps.clock.now().toISOString())).toBe(firstUsedAt);
+    expect(await deps.store.markTicketUsed('unknown', deps.clock.now().toISOString())).toBeUndefined();
+    deps.advance(TICKET_GRACE_MS - 5 * 1000);
+    expect(await fileForTicket(deps.store, deps.clock, token)).toBeUndefined();
+  });
+
+  it('counts the grace period from the first use the store reports, not from the own request', async () => {
+    const { deps, artifact } = await sharedArtifact();
+    const token = tokenOf((await openArtifact(deps, guest, artifact.id, wish)).contentUrl);
+    // Another instance redeemed the ticket long ago, after this request had read it as unused.
+    deps.store.markTicketUsed = async () => '2026-12-01T09:00:00.000Z';
+    expect(await fileForTicket(deps.store, deps.clock, token)).toBeUndefined();
+  });
+
+  it('delivers nothing to a top-level navigation and leaves the ticket unused', async () => {
+    const { deps, artifact } = await sharedArtifact();
+    const token = tokenOf((await openArtifact(deps, guest, artifact.id, wish)).contentUrl);
+    expect(await deliver(deps.store, deps.clock, token, 'document')).toEqual({ outcome: 'direct' });
+    expect((await deps.store.getTicket(token))?.firstUsedAt).toBeNull();
+
+    deps.advance(30 * 1000);
+    expect((await deliver(deps.store, deps.clock, token, 'iframe')).outcome).toBe('file');
+    // Also a used ticket is not delivered directly, and older browsers without the header are checked normally.
+    expect(await deliver(deps.store, deps.clock, token, 'document')).toEqual({ outcome: 'direct' });
+    expect((await deliver(deps.store, deps.clock, token, null)).outcome).toBe('file');
+    expect((await deliver(deps.store, deps.clock, token, 'empty')).outcome).toBe('file');
+    deps.advance(TICKET_GRACE_MS);
+    expect(await deliver(deps.store, deps.clock, token, undefined)).toEqual({ outcome: 'gone' });
+    expect(await deliver(deps.store, deps.clock, 'y'.repeat(43), 'document')).toEqual({ outcome: 'direct' });
+  });
+
+  it('does not use up a ticket when nothing is delivered', async () => {
+    const { deps, artifact, grant } = await sharedArtifact();
+    const token = tokenOf((await openArtifact(deps, guest, artifact.id, wish)).contentUrl);
+    await adminService.revokeGrant(deps, admin, artifact.id, grant.id);
+    expect(await fileForTicket(deps.store, deps.clock, token)).toBeUndefined();
+    expect((await deps.store.getTicket(token))?.firstUsedAt).toBeNull();
+  });
+
+  it('checks the grant again within the grace period', async () => {
+    const { deps, artifact, grant } = await sharedArtifact();
+    const token = tokenOf((await openArtifact(deps, guest, artifact.id, wish)).contentUrl);
+    expect(await fileForTicket(deps.store, deps.clock, token)).toBeDefined();
+    await adminService.revokeGrant(deps, admin, artifact.id, grant.id);
+    expect(await fileForTicket(deps.store, deps.clock, token)).toBeUndefined();
   });
 
   it('rejects malformed and unknown tickets', async () => {
@@ -109,6 +191,8 @@ describe('administration', () => {
     await adminService.updateArtifact(deps, admin, artifact.id, { archived: true });
     const url = await adminService.previewTicket(deps, admin, artifact.id, 'de-desktop');
     expect(await fileForTicket(deps.store, deps.clock, tokenOf(url))).toBeDefined();
+    deps.advance(TICKET_GRACE_MS);
+    expect(await fileForTicket(deps.store, deps.clock, tokenOf(url))).toBeUndefined();
   });
 });
 

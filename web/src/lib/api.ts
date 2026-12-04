@@ -1,6 +1,6 @@
 import type {
   Artifact, ArtifactDetails, ArtifactSummary, Device, ExternalPerson, Grant, GuestArtifact, InternalPerson, Language, ListFilter, Me,
-  MemberAccess, OpenedArtifact, TrashItem, VariantKey,
+  MemberLevel, OpenedArtifact, TrashItem, VariantKey,
 } from './types.js';
 
 export class ApiError extends Error {
@@ -51,8 +51,7 @@ export interface ArtifactTexts {
 
 export interface MemberInput {
   email: string;
-  access: MemberAccess;
-  canShare: boolean;
+  level: MemberLevel;
 }
 
 export const adminApi = {
@@ -64,7 +63,9 @@ export const adminApi = {
   upload: (id: string, variant: VariantKey, file: File) =>
     call<Artifact>('PUT', `${base(id)}/file?variant=${variant}&name=${encodeURIComponent(file.name)}`, undefined, file),
   removeVariant: (id: string, variant: VariantKey) => call<Artifact>('DELETE', `${base(id)}/variants/${variant}`),
-  preview: (id: string, variant: VariantKey) => call<{ contentUrl: string }>('POST', `${base(id)}/preview?variant=${variant}`),
+  /** The viewer for internal people: the right decides, the answer also carries the own rights. */
+  open: (id: string, language: Language, device: Device) =>
+    call<OpenedArtifact>('POST', `${base(id)}/open`, { language, device }),
   grant: (id: string, email: string, expiresAt: string | null) =>
     call<Grant>('POST', `${base(id)}/grants`, { email, expiresAt }),
   changeExpiry: (id: string, grantId: string, expiresAt: string | null) =>

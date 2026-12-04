@@ -9,6 +9,7 @@ import * as trash from '../../api/src/services/trash.js';
 import { fileForTicket } from '../../api/src/services/content.js';
 import { listForGuest, openArtifact } from '../../api/src/services/guest.js';
 import { externalOverview, internalOverview } from '../../api/src/services/overview.js';
+import { openForInternal } from '../../api/src/services/viewer.js';
 import { parseVariant } from '../../api/src/domain/variants.js';
 import { MemoryDirectory } from '../../api/src/store/memoryDirectory.js';
 import { MemoryStore } from '../../api/src/store/memoryStore.js';
@@ -49,7 +50,7 @@ async function seed(): Promise<void> {
   await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'de-mobile', 'pitch-de-handy.html', encode(pitchHtml('de', true)));
   await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-desktop', 'pitch-en-desktop.html', encode(pitchHtml('en', false)));
   await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-mobile', 'pitch-en-mobile.html', encode(pitchHtml('en', true)));
-  await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: OTHER_ADMIN.email, access: 'edit', canShare: true });
+  await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: OTHER_ADMIN.email, level: 'edit' });
   const g1 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(30) });
   const g2 = await admin.grantAccess(deps, OTHER_ADMIN, pitch.id, { email: 'thomas.berger@example.com', expiresAt: null });
   const g3 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'alt.kontakt@example.com', expiresAt: null });
@@ -88,13 +89,13 @@ async function seed(): Promise<void> {
   await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Workshop-Unterlagen (Entwurf)', description: '' });
 
   // Internal sharing and the trash, so the employee view has something to show.
-  await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: DEMO_EMPLOYEE.email, access: 'read', canShare: false });
-  await members.addMember(deps, OTHER_ADMIN, offer.id, { email: DEMO_EMPLOYEE.email, access: 'edit', canShare: true });
+  await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: DEMO_EMPLOYEE.email, level: 'read' });
+  await members.addMember(deps, OTHER_ADMIN, offer.id, { email: DEMO_EMPLOYEE.email, level: 'edit' });
   const own = await admin.createArtifact(deps, DEMO_EMPLOYEE, {
     title: 'Projektbericht November', description: 'Status und nächste Schritte.', titleEn: 'Project report November', descriptionEn: '',
   });
   await admin.uploadFile(deps, DEMO_EMPLOYEE, own.id, 'de-desktop', 'bericht.html', encode(offerHtml));
-  await members.addMember(deps, DEMO_EMPLOYEE, own.id, { email: OTHER_ADMIN.email, access: 'edit', canShare: false });
+  await members.addMember(deps, DEMO_EMPLOYEE, own.id, { email: OTHER_ADMIN.email, level: 'share' });
   const gone = await admin.createArtifact(deps, DEMO_EMPLOYEE, { title: 'Alter Entwurf', description: '' });
   await trash.moveToTrash(deps, DEMO_EMPLOYEE, gone.id);
 }
@@ -182,7 +183,8 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (sub === 'owner') return respond(200, await admin.changeOwner(deps, me, id, str(body.email)));
     if (sub === 'members') {
       if (method === 'DELETE') return respond(200, await members.removeMember(deps, me, id, url.searchParams.get('email') ?? ''));
-      const member = { email: str(body.email), access: body.access === 'edit' ? 'edit' as const : 'read' as const, canShare: body.canShare === true };
+      const level = body.level === 'edit' ? 'edit' as const : body.level === 'share' ? 'share' as const : 'read' as const;
+      const member = { email: str(body.email), level };
       if (method === 'PATCH') return respond(200, await members.changeMember(deps, me, id, member));
       return respond(200, await members.addMember(deps, me, id, member));
     }
@@ -192,6 +194,10 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       return respond(200, await admin.uploadFile(deps, me, id, variant, url.searchParams.get('name') ?? '', bytes));
     }
     if (sub === 'variants' && variant) return respond(200, await admin.removeVariant(deps, me, id, variant));
+    if (sub === 'open') {
+      const opened = await openForInternal(deps, me, id, { language: body.language === 'en' ? 'en' : 'de', device: body.device === 'mobile' ? 'mobile' : 'desktop' });
+      return respond(200, { ...opened, contentUrl: await resolveContent(opened.contentUrl) });
+    }
     if (sub === 'preview' && variant) {
       return respond(200, { contentUrl: await resolveContent(await admin.previewTicket(deps, me, id, variant)) });
     }

@@ -23,6 +23,12 @@ export interface ShareStore {
 
   putTicket(ticket: ContentTicket): Promise<void>;
   getTicket(token: string): Promise<ContentTicket | undefined>;
+  /**
+   * Marks an unused ticket as used at usedAt and returns the time of the first use that is stored
+   * afterwards. Atomic: of several parallel calls exactly one sets the value, all others get that
+   * same value back. Never overwrites an earlier first use. Undefined for an unknown ticket.
+   */
+  markTicketUsed(token: string, usedAt: string): Promise<string | undefined>;
 
   /**
    * Final deletion, only for artifacts whose time in the trash has passed (services/trash.ts).

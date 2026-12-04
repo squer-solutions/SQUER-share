@@ -29,5 +29,5 @@ export function setup() {
   const time = fixedClock();
   const ids = sequentialIds();
   const directory = new MemoryDirectory();
-  return { store, directory, ...time, ids, contentBaseUrl: 'https://content.test' };
+  return { store, directory, ...time, ids, contentBaseUrl: 'https://content.test', portalOrigin: 'https://portal.test' };
 }
