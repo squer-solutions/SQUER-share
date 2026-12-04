@@ -27,14 +27,15 @@ async function save(deps: AdminDeps, principal: Principal, artifact: Artifact, m
 }
 
 /**
- * Owner and admins add anyone with any level. Members with "share" or "edit" add new members with
- * at most their own level; changing someone who is already a member stays with owner and admins.
+ * Owner and admins add anyone with any level, in a workspace its members with "edit" too. Everybody
+ * else with "share" or "edit" adds new members with at most the own level (on the artifact or in
+ * the workspace); changing someone who is already a member stays with those who manage members.
  */
 export async function addMember(deps: AdminDeps, principal: Principal, artifactId: string, input: MemberInput): Promise<Artifact> {
   const { artifact, access } = await requireAccess(deps.store, principal, artifactId, 'share');
   const email = checkedEmail(input.email);
-  if (email === artifact.ownerEmail) throw new ShareError('invalid', 'the owner has every right already');
-  if (!mayAddMember(access, memberOf(artifact, principal.email), input.level)) {
+  if (artifact.workspaceId === null && email === artifact.ownerEmail) throw new ShareError('invalid', 'the owner has every right already');
+  if (!mayAddMember(access, input.level)) {
     throw new ShareError('forbidden', 'members share with at most their own level');
   }
   const existing = memberOf(artifact, email);

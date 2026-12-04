@@ -1,10 +1,11 @@
-import { accessOf, isAdmin, isInternal, type Access } from '../domain/access.js';
+import { accessOf, isAdmin, isInternal, memberOf, workspaceLevel, type Access } from '../domain/access.js';
 import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
 import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js';
-import type { Artifact, ArtifactVariant, Grant, Invitation, Principal, ViewEvent } from '../domain/types.js';
+import type { Artifact, ArtifactVariant, Grant, Invitation, Principal, ViewEvent, Workspace } from '../domain/types.js';
 import { VARIANT_KEYS, type VariantKey } from '../domain/variants.js';
+import { folderPath } from '../domain/workspaces.js';
 
 export interface AdminDeps {
   store: ShareStore;
@@ -15,6 +16,8 @@ export interface AdminDeps {
 
 export interface ArtifactSummary extends Artifact {
   activeGrants: number;
+  /** Every grant ever given, also expired and revoked ones; zero means never shared with externals. */
+  grants: number;
   views: number;
   access: Access;
 }
@@ -26,18 +29,33 @@ export interface GrantView extends Grant {
   lastInvitationAt: string | null;
 }
 
+/** Where an artifact lies, for the breadcrumb: null workspace is the owner's private space. */
+export interface ArtifactPlace {
+  workspace: { id: string; name: string; memberCount: number; memberEmails: string[] } | null;
+  /** Folders from the top level of the workspace down to the one the artifact lies in. */
+  folders: { id: string; name: string }[];
+}
+
 export interface ArtifactDetails {
   artifact: Artifact;
   access: Access;
+  place: ArtifactPlace;
   grants: GrantView[];
   views: ViewEvent[];
   invitations: Invitation[];
 }
 
-/** Which artifacts a list shows: own ones, ones shared with the person, or every visible one. */
+/**
+ * Which artifacts a list shows (S-42). mine: in the person's private space. shared: shared with the
+ * person one by one (a member entry on the artifact), without what lies in workspaces the person
+ * belongs to. all: everything the person may see, for admins every artifact.
+ */
 export type ListFilter = 'mine' | 'shared' | 'all';
 
-type Right = Exclude<keyof Access, 'owner'>;
+/** A filter, or one level of a workspace: its top level (folderId null) or one folder. */
+export type ListPlace = ListFilter | { workspaceId: string; folderId: string | null };
+
+type Right = Exclude<keyof Access, 'owner' | 'level'>;
 
 /**
  * Loads an artifact and checks one right. Without the right to see it, the answer is the same as
@@ -45,12 +63,29 @@ type Right = Exclude<keyof Access, 'owner'>;
  */
 export async function requireAccess(
   store: ShareStore, principal: Principal, id: string, right: Right,
-): Promise<{ artifact: Artifact; access: Access }> {
+): Promise<{ artifact: Artifact; access: Access; workspace: Workspace | undefined }> {
   const artifact = await store.getArtifact(id);
-  const access = artifact ? accessOf(principal, artifact) : undefined;
+  const workspace = artifact ? await workspaceOf(store, artifact) : undefined;
+  const access = artifact ? accessOf(principal, artifact, workspace) : undefined;
   if (!artifact || !access?.view) throw new ShareError('not_found', 'artifact not found');
   if (!access[right]) throw new ShareError('forbidden', `no right to ${right}`);
-  return { artifact, access };
+  return { artifact, access, workspace };
+}
+
+/** The workspace an artifact lies in; undefined in a private space. accessOf needs it for the rights. */
+export async function workspaceOf(store: ShareStore, artifact: Artifact): Promise<Workspace | undefined> {
+  return artifact.workspaceId === null ? undefined : store.getWorkspace(artifact.workspaceId);
+}
+
+/** Every artifact with the person's rights on it; the workspaces are read once. Trash included. */
+export async function artifactsWithAccess(
+  store: ShareStore, principal: Principal,
+): Promise<{ artifact: Artifact; access: Access; workspace: Workspace | undefined }[]> {
+  const workspaces = new Map((await store.listWorkspaces()).map((workspace) => [workspace.id, workspace]));
+  return (await store.listArtifacts()).map((artifact) => {
+    const workspace = artifact.workspaceId === null ? undefined : workspaces.get(artifact.workspaceId);
+    return { artifact, access: accessOf(principal, artifact, workspace), workspace };
+  });
 }
 
 async function requireGrant(store: ShareStore, artifactId: string, grantId: string): Promise<Grant> {
@@ -59,28 +94,44 @@ async function requireGrant(store: ShareStore, artifactId: string, grantId: stri
   return grant;
 }
 
-function matches(filter: ListFilter, access: Access): boolean {
-  if (filter === 'mine') return access.owner;
-  if (filter === 'shared') return !access.owner && access.view;
-  return access.view;
+/**
+ * Whether an artifact the person may see belongs into the list of this place. "mine" is the own
+ * private space. "shared" is what was shared with the person one by one: a member entry on an
+ * artifact that is neither the person's own nor in a workspace the person belongs to (those are
+ * listed in the workspace).
+ */
+export function inPlace(
+  place: ListPlace, principal: Principal, artifact: Artifact, access: Access, workspace: Workspace | undefined,
+): boolean {
+  if (!access.view) return false;
+  if (place === 'all') return true;
+  if (place === 'mine') return artifact.workspaceId === null && artifact.ownerEmail === principal.email;
+  if (place === 'shared') {
+    if (memberOf(artifact, principal.email) === undefined) return false;
+    if (artifact.workspaceId === null) return artifact.ownerEmail !== principal.email;
+    const inWorkspace = workspace?.members.some((member) => member.email === principal.email) ?? false;
+    return !inWorkspace;
+  }
+  return artifact.workspaceId === place.workspaceId && artifact.folderId === place.folderId;
 }
 
 /**
- * Artifacts outside the trash that the person may see. Employees see their own and those shared
- * with them; admins see every artifact. "shared" for an admin lists everything not owned by them.
+ * Artifacts outside the trash that the person may see, by place. A workspace the person may not
+ * see answers not_found, like an unknown one.
  */
-export async function listArtifacts(deps: AdminDeps, principal: Principal, filter: ListFilter = 'all'): Promise<ArtifactSummary[]> {
+export async function listArtifacts(deps: AdminDeps, principal: Principal, place: ListPlace = 'all'): Promise<ArtifactSummary[]> {
   const now = deps.clock.now();
-  const artifacts = await deps.store.listArtifacts();
+  if (typeof place !== 'string') {
+    const wanted = await deps.store.getWorkspace(place.workspaceId);
+    if (workspaceLevel(principal, wanted) === null) throw new ShareError('not_found', 'workspace not found');
+  }
   const result: ArtifactSummary[] = [];
-  for (const artifact of artifacts) {
-    if (artifact.deletedAt !== null) continue;
-    const access = accessOf(principal, artifact);
-    if (!matches(filter, access)) continue;
+  for (const { artifact, access, workspace } of await artifactsWithAccess(deps.store, principal)) {
+    if (artifact.deletedAt !== null || !inPlace(place, principal, artifact, access, workspace)) continue;
     const grants = await deps.store.listGrantsByArtifact(artifact.id);
     const views = await deps.store.listViewsByArtifact(artifact.id);
     const activeGrants = grants.filter((grant) => grantStatus(grant, now) === 'active').length;
-    result.push({ ...artifact, activeGrants, views: views.length, access });
+    result.push({ ...artifact, activeGrants, grants: grants.length, views: views.length, access });
   }
   return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -92,9 +143,43 @@ export interface ArtifactTexts {
   descriptionEn?: string;
 }
 
-/** Every internal person may create artifacts; the creator is the owner. */
-export async function createArtifact(deps: AdminDeps, principal: Principal, input: ArtifactTexts): Promise<Artifact> {
+/** Where a new artifact goes: nothing or null is the person's private space. */
+export interface NewPlace {
+  workspaceId?: string | null | undefined;
+  folderId?: string | null | undefined;
+}
+
+/**
+ * Checks a target for a new or moved artifact: the person needs "edit" in the workspace, and the
+ * folder must belong to it. A workspace the person may not see answers not_found.
+ */
+export async function requireTarget(
+  store: ShareStore, principal: Principal, target: NewPlace,
+): Promise<{ workspaceId: string | null; folderId: string | null }> {
+  const workspaceId = target.workspaceId ?? null;
+  const folderId = target.folderId ?? null;
+  if (workspaceId === null) {
+    if (folderId !== null) throw new ShareError('invalid', 'folders exist only in workspaces');
+    return { workspaceId: null, folderId: null };
+  }
+  const level = workspaceLevel(principal, await store.getWorkspace(workspaceId));
+  if (level === null) throw new ShareError('not_found', 'workspace not found');
+  if (level !== 'edit') throw new ShareError('forbidden', 'no right to edit in this workspace');
+  if (folderId !== null && (await store.getFolder(folderId))?.workspaceId !== workspaceId) {
+    throw new ShareError('not_found', 'folder not found');
+  }
+  return { workspaceId, folderId };
+}
+
+/**
+ * Every internal person may create artifacts. Without a place it goes into the creator's private
+ * space and the creator is the owner; in a workspace it belongs to all members (needs "edit" there).
+ */
+export async function createArtifact(
+  deps: AdminDeps, principal: Principal, input: ArtifactTexts & NewPlace,
+): Promise<Artifact> {
   if (!isInternal(principal)) throw new ShareError('forbidden', 'only internal people create artifacts');
+  const target = await requireTarget(deps.store, principal, input);
   const now = deps.clock.now().toISOString();
   const artifact: Artifact = {
     id: deps.ids.id(),
@@ -112,6 +197,8 @@ export async function createArtifact(deps: AdminDeps, principal: Principal, inpu
     members: [],
     deletedAt: null,
     deletedBy: null,
+    workspaceId: target.workspaceId,
+    folderId: target.folderId,
   };
   await deps.store.putArtifact(artifact);
   return artifact;
@@ -195,6 +282,7 @@ export async function updateArtifact(
 export async function changeOwner(deps: AdminDeps, principal: Principal, artifactId: string, email: string): Promise<Artifact> {
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'manageMembers');
   if (!isAdmin(principal)) throw new ShareError('forbidden', 'only admins change the owner');
+  if (artifact.workspaceId !== null) throw new ShareError('invalid', 'artifacts in a workspace have no owner');
   const owner = normalizeEmail(email);
   if (!isValidEmail(owner)) throw new ShareError('invalid', 'invalid e-mail address');
   if (owner === artifact.ownerEmail) return artifact;
@@ -213,7 +301,19 @@ export async function changeOwner(deps: AdminDeps, principal: Principal, artifac
 
 export async function artifactDetails(deps: AdminDeps, principal: Principal, artifactId: string): Promise<ArtifactDetails> {
   const now = deps.clock.now();
-  const { artifact, access } = await requireAccess(deps.store, principal, artifactId, 'view');
+  const { artifact, access, workspace } = await requireAccess(deps.store, principal, artifactId, 'view');
+  const folders = workspace ? await deps.store.listFolders(workspace.id) : [];
+  const insider = workspaceLevel(principal, workspace) !== null;
+  const place: ArtifactPlace = {
+    workspace: workspace ? {
+      id: workspace.id,
+      name: workspace.name,
+      memberCount: workspace.members.length,
+      // Who else belongs to the workspace is shown only to those who belong to it themselves.
+      memberEmails: insider ? workspace.members.map((member) => member.email) : [],
+    } : null,
+    folders: folderPath(folders, artifact.folderId).map((folder) => ({ id: folder.id, name: folder.name })),
+  };
   const grants = await deps.store.listGrantsByArtifact(artifactId);
   const views = (await deps.store.listViewsByArtifact(artifactId)).sort((a, b) => b.at.localeCompare(a.at));
   const invitations = (await deps.store.listInvitationsByArtifact(artifactId)).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
@@ -229,7 +329,7 @@ export async function artifactDetails(deps: AdminDeps, principal: Principal, art
     };
   });
   grantViews.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { artifact, access, grants: grantViews, views, invitations };
+  return { artifact, access, place, grants: grantViews, views, invitations };
 }
 
 /**

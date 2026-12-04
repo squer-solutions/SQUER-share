@@ -1,11 +1,22 @@
 import type { VariantKey } from './variants.js';
-import type { Artifact, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from './types.js';
+import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from './types.js';
 
 /** Everything the services need from storage. Implemented by store/azureStore.ts and store/memoryStore.ts. */
 export interface ShareStore {
   getArtifact(id: string): Promise<Artifact | undefined>;
   listArtifacts(): Promise<Artifact[]>;
   putArtifact(artifact: Artifact): Promise<void>;
+
+  getWorkspace(id: string): Promise<Workspace | undefined>;
+  listWorkspaces(): Promise<Workspace[]>;
+  putWorkspace(workspace: Workspace): Promise<void>;
+  /** Removes the record only; services/workspaces.ts makes sure it is empty before. */
+  deleteWorkspace(id: string): Promise<void>;
+
+  getFolder(id: string): Promise<Folder | undefined>;
+  listFolders(workspaceId: string): Promise<Folder[]>;
+  putFolder(folder: Folder): Promise<void>;
+  deleteFolder(id: string): Promise<void>;
 
   getGrant(id: string): Promise<Grant | undefined>;
   listGrantsByArtifact(artifactId: string): Promise<Grant[]>;

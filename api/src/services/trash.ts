@@ -1,9 +1,8 @@
-import { accessOf } from '../domain/access.js';
 import { ShareError } from '../domain/errors.js';
 import type { Clock, ShareStore } from '../domain/ports.js';
 import { isPurgeDue, purgeAt } from '../domain/trash.js';
 import type { Artifact, Principal } from '../domain/types.js';
-import { requireAccess, type AdminDeps } from './admin.js';
+import { artifactsWithAccess, requireAccess, type AdminDeps } from './admin.js';
 
 /**
  * Trash (Johannes, 04.12.2026): "delete" moves an artifact here. Externals lose access at once,
@@ -25,8 +24,11 @@ export async function moveToTrash(deps: AdminDeps, principal: Principal, artifac
 export async function restoreFromTrash(deps: AdminDeps, principal: Principal, artifactId: string): Promise<Artifact> {
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'delete');
   if (artifact.deletedAt === null) throw new ShareError('invalid', 'artifact is not in the trash');
+  // A folder deleted in the meantime: the artifact comes back at the top level of its workspace.
+  const folder = artifact.folderId === null ? undefined : await deps.store.getFolder(artifact.folderId);
   const updated: Artifact = {
-    ...artifact, deletedAt: null, deletedBy: null, updatedAt: deps.clock.now().toISOString(), updatedBy: principal.email,
+    ...artifact, deletedAt: null, deletedBy: null, folderId: folder ? artifact.folderId : null,
+    updatedAt: deps.clock.now().toISOString(), updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
   return updated;
@@ -34,10 +36,9 @@ export async function restoreFromTrash(deps: AdminDeps, principal: Principal, ar
 
 /** Artifacts in the trash that the person may restore, the soonest final deletion first. */
 export async function listTrash(deps: AdminDeps, principal: Principal): Promise<TrashItem[]> {
-  const artifacts = await deps.store.listArtifacts();
-  return artifacts
-    .filter((artifact) => artifact.deletedAt !== null && accessOf(principal, artifact).delete)
-    .map((artifact) => ({ ...artifact, purgeAt: purgeAt(artifact.deletedAt ?? '') }))
+  return (await artifactsWithAccess(deps.store, principal))
+    .filter(({ artifact, access }) => artifact.deletedAt !== null && access.delete)
+    .map(({ artifact }) => ({ ...artifact, purgeAt: purgeAt(artifact.deletedAt ?? '') }))
     .sort((a, b) => a.purgeAt.localeCompare(b.purgeAt));
 }
 
