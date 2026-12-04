@@ -1,6 +1,6 @@
 # Betrieb
 
-> **Status:** Gültig · Stand 04.12.2026 · Einrichtung, Einstellungen, Auslieferung und Abnahme. Schritte 1–9 ausgeführt (§2a); Domain, erste Auslieferung, Abnahme und Claude offen.
+> **Status:** Gültig · Stand 04.12.2026 · Einrichtung, Einstellungen, Auslieferung und Abnahme. Schritte 1–11 ausgeführt (§2a); Abnahme, Connector in Claude und Branding offen.
 
 ## 1. Grundsatz
 
