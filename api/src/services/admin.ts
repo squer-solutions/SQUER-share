@@ -1,12 +1,13 @@
 import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_LIFETIME_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
-import type { Clock, Ids, ShareStore } from '../domain/ports.js';
+import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js';
 import type { Artifact, ArtifactVariant, Grant, Invitation, Principal, ViewEvent } from '../domain/types.js';
 import { VARIANT_KEYS, type VariantKey } from '../domain/variants.js';
 
 export interface AdminDeps {
   store: ShareStore;
+  directory: GuestDirectory;
   clock: Clock;
   ids: Ids;
 }
@@ -176,6 +177,8 @@ export async function artifactDetails(deps: AdminDeps, artifactId: string): Prom
 /**
  * Shares the artifact with an e-mail address. An existing active grant for the same address is
  * updated instead of duplicated, so there is at most one active grant per address and artifact.
+ * The external account is created first if it does not exist yet (externals cannot sign up, S-2);
+ * if that fails, nothing is shared.
  */
 export async function grantAccess(
   deps: AdminDeps, principal: Principal, artifactId: string, input: { email: string; expiresAt: string | null },
@@ -188,6 +191,7 @@ export async function grantAccess(
   const expiresAt = input.expiresAt === null ? null : new Date(input.expiresAt).toISOString();
   const existing = (await deps.store.listGrantsByArtifact(artifactId))
     .find((grant) => grant.email === email && grantStatus(grant, now) === 'active');
+  await deps.directory.ensureGuest(email);
   if (existing) {
     const updated: Grant = { ...existing, expiresAt };
     await deps.store.putGrant(updated);

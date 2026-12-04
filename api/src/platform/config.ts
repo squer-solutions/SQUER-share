@@ -13,6 +13,14 @@ export interface Config {
   mcpScope: string;
   /** Browser origins allowed to call the MCP endpoint; requests without Origin are server-to-server. */
   mcpAllowedOrigins: string[];
+  /** External ID tenant of the externals; with the two settings below, where guest accounts are created. */
+  externalTenantId: string;
+  /** Initial domain of that tenant, e.g. squershare.onmicrosoft.com. */
+  externalTenantDomain: string;
+  /** Client ID of the app registration "SQUER Share Gastkonten"; empty means accounts cannot be created. */
+  guestDirectoryClientId: string;
+  /** Client ID of the identity id-share, which signs in to that app registration. */
+  managedIdentityClientId: string;
   store: 'azure' | 'memory';
 }
 
@@ -32,6 +40,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mcpClientId: env.MCP_CLIENT_ID ?? '',
     mcpScope: env.MCP_SCOPE || 'Share.Manage',
     mcpAllowedOrigins: (env.MCP_ALLOWED_ORIGINS || 'https://claude.ai,https://claude.com').split(',').map((item) => item.trim()).filter(Boolean),
+    externalTenantId: env.EXTERNAL_TENANT_ID ?? '',
+    externalTenantDomain: env.EXTERNAL_TENANT_DOMAIN ?? '',
+    guestDirectoryClientId: env.GUEST_DIRECTORY_CLIENT_ID ?? '',
+    managedIdentityClientId: env.AZURE_CLIENT_ID ?? '',
     store,
   };
 }

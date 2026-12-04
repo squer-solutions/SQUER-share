@@ -1,5 +1,6 @@
 import type { Clock, Ids } from '../src/domain/ports.js';
 import type { Principal } from '../src/domain/types.js';
+import { MemoryDirectory } from '../src/store/memoryDirectory.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 
 export function fixedClock(start = '2026-12-01T10:00:00.000Z') {
@@ -24,5 +25,6 @@ export function setup() {
   const store = new MemoryStore();
   const time = fixedClock();
   const ids = sequentialIds();
-  return { store, ...time, ids, contentBaseUrl: 'https://content.test' };
+  const directory = new MemoryDirectory();
+  return { store, directory, ...time, ids, contentBaseUrl: 'https://content.test' };
 }

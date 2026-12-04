@@ -83,7 +83,7 @@ export const share: ShareTexts = {
   detailUploaded: '{size} · {date} · {by}',
 
   inviteSection: 'Invite',
-  inviteHint: 'Enter just the e-mail address. The person does not need to be set up anywhere: the invitation shares the artifact with this address; their account is created automatically with the one-time code at first sign-in.',
+  inviteHint: 'Enter just the e-mail address. The person does not need to be set up anywhere: the invitation shares the artifact with this address, and SQUER Share creates their account if they do not have one yet. They sign in with the one-time code.',
   inviteEmail: 'E-mail address',
   inviteDuration: 'Access',
   inviteStart: 'Prepare invitation …',
