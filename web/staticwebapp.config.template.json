@@ -32,7 +32,7 @@
     { "route": "/.auth/login/twitter", "statusCode": 404 },
     { "route": "/.auth/login/aadb2c", "statusCode": 404 },
     { "route": "/api/content/*", "statusCode": 404 },
-    { "route": "/api/admin/*", "allowedRoles": ["share_admin"] },
+    { "route": "/api/manage/*", "allowedRoles": ["share_admin"] },
     { "route": "/admin", "allowedRoles": ["share_admin"] },
     { "route": "/admin/*", "allowedRoles": ["share_admin"] },
     { "route": "/api/me/*", "allowedRoles": ["guest"] },

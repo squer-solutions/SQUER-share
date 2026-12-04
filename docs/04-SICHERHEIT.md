@@ -13,7 +13,7 @@
 
 - Die Rollen vergibt `/api/roles` nur aus den Claims der Anmeldung (`api/src/domain/roles.ts`). `share_admin` setzt den SQUER-Mandanten und die App-Rolle voraus; eine Anmeldung über External ID wird nie `share_admin`.
 - Die API prüft Anmeldeweg und Rolle zusammen (`api/src/platform/principal.ts`). Eine Rolle aus dem falschen Anmeldeweg zählt nicht.
-- Die Routen der Static Web App sperren `/admin`, `/api/admin/*` und `/api/me/*` zusätzlich, unabhängig von der Oberfläche.
+- Die Routen der Static Web App sperren `/admin`, `/api/manage/*` und `/api/me/*` zusätzlich, unabhängig von der Oberfläche.
 - Die Function App beantwortet jeden Aufruf, der nicht über die Static Web App kommt, mit 401 (`functionAuth` in `infra/main.bicep`). Ausnahmen sind `/api/content` und `/api/content/*`, die keinen Anmeldekopf lesen, sowie `/api/mcp` und `/api/mcp/*`, das nur ein selbst geprüftes Entra-Token gelten lässt und den Kopf `x-ms-client-principal` nie liest. `infra/tests/infra.test.mjs` prüft, dass keine andere Route unter diesen Pfaden liegt. Die CD prüft das nach jeder Auslieferung.
 - Externe können sich nicht selbst registrieren (Benutzerflow ohne Registrierung, [S-2](03-ENTSCHEIDUNGEN.md)). Konten legt nur die API beim Freigeben an. Dafür meldet sich die Identität `id-share` ohne Secret über eine föderierte Anmeldung an der App „SQUER Share Gastkonten“ an; deren Recht `User.ReadWrite.All` gilt nur im External-ID-Mandanten, der außer den Externen nur dessen Administratoren enthält. Im SQUER-Mandanten hat die App kein Recht.
 - Unbekannte, archivierte und nicht freigegebene Artefakte antworten gleich („nicht gefunden“). So lassen sich IDs nicht ausprobieren.

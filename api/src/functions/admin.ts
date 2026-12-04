@@ -21,7 +21,7 @@ function param(request: HttpRequest, name: string): string {
 
 app.http('adminArtifacts', {
   methods: ['GET', 'POST'],
-  route: 'admin/artifacts',
+  route: 'manage/artifacts',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async ({ request, principal }) => {
     if (request.method === 'GET') return json(200, { items: await admin.listArtifacts(deps()) });
@@ -32,7 +32,7 @@ app.http('adminArtifacts', {
 
 app.http('adminArtifact', {
   methods: ['GET', 'PATCH'],
-  route: 'admin/artifacts/{artifactId}',
+  route: 'manage/artifacts/{artifactId}',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async ({ request, principal }) => {
     const artifactId = param(request, 'artifactId');
@@ -44,7 +44,7 @@ app.http('adminArtifact', {
 
 app.http('adminUpload', {
   methods: ['PUT'],
-  route: 'admin/artifacts/{artifactId}/file',
+  route: 'manage/artifacts/{artifactId}/file',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async ({ request, principal }) => {
     const artifactId = param(request, 'artifactId');
@@ -59,7 +59,7 @@ app.http('adminUpload', {
 
 app.http('adminVariant', {
   methods: ['DELETE'],
-  route: 'admin/artifacts/{artifactId}/variants/{variant}',
+  route: 'manage/artifacts/{artifactId}/variants/{variant}',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async ({ request, principal }) => {
     const artifactId = param(request, 'artifactId');
@@ -69,7 +69,7 @@ app.http('adminVariant', {
 
 app.http('adminPreview', {
   methods: ['POST'],
-  route: 'admin/artifacts/{artifactId}/preview',
+  route: 'manage/artifacts/{artifactId}/preview',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async ({ request, principal }) => {
     const artifactId = param(request, 'artifactId');
@@ -80,7 +80,7 @@ app.http('adminPreview', {
 
 app.http('adminGrants', {
   methods: ['POST'],
-  route: 'admin/artifacts/{artifactId}/grants',
+  route: 'manage/artifacts/{artifactId}/grants',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async ({ request, principal }) => {
     const artifactId = param(request, 'artifactId');
@@ -91,7 +91,7 @@ app.http('adminGrants', {
 
 app.http('adminGrant', {
   methods: ['PATCH', 'DELETE'],
-  route: 'admin/artifacts/{artifactId}/grants/{grantId}',
+  route: 'manage/artifacts/{artifactId}/grants/{grantId}',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async ({ request, principal }) => {
     const artifactId = param(request, 'artifactId');
@@ -104,7 +104,7 @@ app.http('adminGrant', {
 
 app.http('adminInvitation', {
   methods: ['POST'],
-  route: 'admin/artifacts/{artifactId}/grants/{grantId}/invitations',
+  route: 'manage/artifacts/{artifactId}/grants/{grantId}/invitations',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async ({ request, principal }) => {
     const artifactId = param(request, 'artifactId');
@@ -115,7 +115,7 @@ app.http('adminInvitation', {
 
 app.http('adminOverviewExternals', {
   methods: ['GET'],
-  route: 'admin/overview/externals',
+  route: 'manage/overview/externals',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async () => {
     const { store, clock } = deps();
@@ -125,7 +125,7 @@ app.http('adminOverviewExternals', {
 
 app.http('adminOverviewInternals', {
   methods: ['GET'],
-  route: 'admin/overview/internals',
+  route: 'manage/overview/internals',
   authLevel: 'anonymous',
   handler: withRole('share_admin', async () => {
     const { store, clock } = deps();
