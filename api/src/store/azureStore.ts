@@ -2,12 +2,14 @@ import { odata, TableClient, type TableEntityResult } from '@azure/data-tables';
 import { DefaultAzureCredential, type TokenCredential } from '@azure/identity';
 import { BlobServiceClient, type ContainerClient } from '@azure/storage-blob';
 import type { ShareStore } from '../domain/ports.js';
-import type { Artifact, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
+import type { Artifact, ArtifactVariant, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
+import { parseVariant, type VariantKey } from '../domain/variants.js';
 
 /**
  * Azure Table Storage for records and Blob Storage for files, both with the managed identity
  * (no account keys). Small volumes: grants and artifacts each live in one partition.
- * Table Storage cannot store null, so optional values are written as empty strings.
+ * Table Storage cannot store null, so optional values are written as empty strings; the variants
+ * of an artifact are one JSON column (at most four entries).
  */
 
 type Entity = Record<string, unknown>;
@@ -33,15 +35,40 @@ function optional(entity: Entity, key: string): string | null {
   return value === '' ? null : value;
 }
 
+function toVariant(value: unknown): ArtifactVariant | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const item = value as Record<string, unknown>;
+  const key = parseVariant(typeof item.key === 'string' ? item.key : '');
+  if (!key) return undefined;
+  return {
+    key,
+    fileName: text(item, 'fileName'),
+    contentType: text(item, 'contentType'),
+    sizeBytes: typeof item.sizeBytes === 'number' ? item.sizeBytes : 0,
+    uploadedAt: text(item, 'uploadedAt'),
+    uploadedBy: text(item, 'uploadedBy'),
+  };
+}
+
+function toVariants(json: string): ArtifactVariant[] {
+  if (json === '') return [];
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(toVariant).filter((item): item is ArtifactVariant => item !== undefined);
+  } catch {
+    return [];
+  }
+}
+
 function toArtifact(entity: TableEntityResult<Entity>): Artifact {
   return {
     id: entity.rowKey ?? '',
     title: text(entity, 'title'),
     description: text(entity, 'description'),
-    fileName: text(entity, 'fileName'),
-    contentType: text(entity, 'contentType'),
-    sizeBytes: typeof entity.sizeBytes === 'number' ? entity.sizeBytes : 0,
-    hasFile: entity.hasFile === true,
+    titleEn: text(entity, 'titleEn'),
+    descriptionEn: text(entity, 'descriptionEn'),
+    variants: toVariants(text(entity, 'variantsJson')),
     createdAt: text(entity, 'createdAt'),
     createdBy: text(entity, 'createdBy'),
     updatedAt: text(entity, 'updatedAt'),
@@ -68,6 +95,7 @@ function toView(entity: TableEntityResult<Entity>): ViewEvent {
     id: entity.rowKey ?? '',
     artifactId: entity.partitionKey ?? '',
     grantId: text(entity, 'grantId'),
+    variant: parseVariant(text(entity, 'variant')) ?? 'de-desktop',
     email: text(entity, 'email'),
     at: text(entity, 'at'),
   };
@@ -133,9 +161,14 @@ export class AzureStore implements ShareStore {
   }
 
   async putArtifact(artifact: Artifact) {
-    const { id, archivedAt, ...rest } = artifact;
-    await this.tables.artifacts.upsertEntity(
-      { partitionKey: PARTITION.artifacts, rowKey: id, ...rest, archivedAt: archivedAt ?? '' }, 'Replace');
+    const { id, archivedAt, variants, ...rest } = artifact;
+    await this.tables.artifacts.upsertEntity({
+      partitionKey: PARTITION.artifacts,
+      rowKey: id,
+      ...rest,
+      variantsJson: JSON.stringify(variants),
+      archivedAt: archivedAt ?? '',
+    }, 'Replace');
   }
 
   async getGrant(id: string) {
@@ -155,6 +188,12 @@ export class AzureStore implements ShareStore {
     }), toGrant);
   }
 
+  async listAllGrants() {
+    return collect(this.tables.grants.listEntities<Entity>({
+      queryOptions: { filter: odata`PartitionKey eq ${PARTITION.grants}` },
+    }), toGrant);
+  }
+
   async putGrant(grant: Grant) {
     await this.tables.grants.upsertEntity({
       partitionKey: PARTITION.grants,
@@ -171,8 +210,12 @@ export class AzureStore implements ShareStore {
 
   async addView(view: ViewEvent) {
     await this.tables.views.createEntity({
-      partitionKey: view.artifactId, rowKey: view.id, grantId: view.grantId, email: view.email, at: view.at,
+      partitionKey: view.artifactId, rowKey: view.id, grantId: view.grantId, variant: view.variant, email: view.email, at: view.at,
     });
+  }
+
+  async listAllViews() {
+    return collect(this.tables.views.listEntities<Entity>(), toView);
   }
 
   async listViewsByArtifact(artifactId: string) {
@@ -198,12 +241,17 @@ export class AzureStore implements ShareStore {
     }), toInvitation);
   }
 
+  async listAllInvitations() {
+    return collect(this.tables.invitations.listEntities<Entity>(), toInvitation);
+  }
+
   async putTicket(ticket: ContentTicket) {
     await this.tables.tickets.createEntity({
       partitionKey: PARTITION.tickets,
       rowKey: ticket.token,
       artifactId: ticket.artifactId,
       purpose: ticket.purpose,
+      variant: ticket.variant,
       email: ticket.email,
       expiresAt: ticket.expiresAt,
     });
@@ -213,25 +261,27 @@ export class AzureStore implements ShareStore {
     const entity = await this.get(this.tables.tickets, PARTITION.tickets, token);
     if (!entity) return undefined;
     const purpose = text(entity, 'purpose');
-    if (purpose !== 'view' && purpose !== 'preview') return undefined;
+    const variant = parseVariant(text(entity, 'variant'));
+    if ((purpose !== 'view' && purpose !== 'preview') || !variant) return undefined;
     return {
       token,
       artifactId: text(entity, 'artifactId'),
       purpose,
+      variant,
       email: text(entity, 'email'),
       expiresAt: text(entity, 'expiresAt'),
     };
   }
 
-  async putFile(artifactId: string, file: StoredFile) {
+  async putFile(artifactId: string, variant: VariantKey, file: StoredFile) {
     // Blob versioning (infra/main.bicep) keeps every earlier upload retrievable.
-    await this.container.getBlockBlobClient(`${artifactId}/current`).uploadData(file.body, {
+    await this.container.getBlockBlobClient(`${artifactId}/${variant}`).uploadData(file.body, {
       blobHTTPHeaders: { blobContentType: file.contentType },
     });
   }
 
-  async getFile(artifactId: string): Promise<StoredFile | undefined> {
-    const blob = this.container.getBlockBlobClient(`${artifactId}/current`);
+  async getFile(artifactId: string, variant: VariantKey): Promise<StoredFile | undefined> {
+    const blob = this.container.getBlockBlobClient(`${artifactId}/${variant}`);
     try {
       const buffer = await blob.downloadToBuffer();
       const properties = await blob.getProperties();

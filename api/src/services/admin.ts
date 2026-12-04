@@ -2,7 +2,8 @@ import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_LIFETIME_MS } from
 import { ShareError } from '../domain/errors.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
 import type { Clock, Ids, ShareStore } from '../domain/ports.js';
-import type { Artifact, Grant, Invitation, Principal, ViewEvent } from '../domain/types.js';
+import type { Artifact, ArtifactVariant, Grant, Invitation, Principal, ViewEvent } from '../domain/types.js';
+import { VARIANT_KEYS, type VariantKey } from '../domain/variants.js';
 
 export interface AdminDeps {
   store: ShareStore;
@@ -54,18 +55,22 @@ export async function listArtifacts(deps: AdminDeps): Promise<ArtifactSummary[]>
   return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-export async function createArtifact(
-  deps: AdminDeps, principal: Principal, input: { title: string; description: string },
-): Promise<Artifact> {
+export interface ArtifactTexts {
+  title: string;
+  description: string;
+  titleEn?: string;
+  descriptionEn?: string;
+}
+
+export async function createArtifact(deps: AdminDeps, principal: Principal, input: ArtifactTexts): Promise<Artifact> {
   const now = deps.clock.now().toISOString();
   const artifact: Artifact = {
     id: deps.ids.id(),
     title: input.title,
     description: input.description,
-    fileName: '',
-    contentType: '',
-    sizeBytes: 0,
-    hasFile: false,
+    titleEn: input.titleEn ?? '',
+    descriptionEn: input.descriptionEn ?? '',
+    variants: [],
     createdAt: now,
     createdBy: principal.email,
     updatedAt: now,
@@ -76,9 +81,16 @@ export async function createArtifact(
   return artifact;
 }
 
-/** Replaces the file. Existing grants stay; guests see the new version on their next open. */
+function sortVariants(variants: ArtifactVariant[]): ArtifactVariant[] {
+  return [...variants].sort((a, b) => VARIANT_KEYS.indexOf(a.key) - VARIANT_KEYS.indexOf(b.key));
+}
+
+/**
+ * Uploads or replaces the file of one variant (language × device). Existing grants stay; guests
+ * see the new file on their next open.
+ */
 export async function uploadFile(
-  deps: AdminDeps, principal: Principal, artifactId: string, fileName: string, body: Uint8Array,
+  deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey, fileName: string, body: Uint8Array,
 ): Promise<Artifact> {
   const artifact = await requireArtifact(deps.store, artifactId);
   const name = safeFileName(fileName);
@@ -86,13 +98,30 @@ export async function uploadFile(
   if (!contentType) throw new ShareError('invalid', 'file type not allowed');
   if (body.byteLength === 0) throw new ShareError('invalid', 'file is empty');
   if (body.byteLength > MAX_FILE_BYTES) throw new ShareError('too_large', 'file too large');
-  await deps.store.putFile(artifactId, { contentType, body });
+  await deps.store.putFile(artifactId, variant, { contentType, body });
+  const now = deps.clock.now().toISOString();
+  const entry: ArtifactVariant = {
+    key: variant, fileName: name, contentType, sizeBytes: body.byteLength, uploadedAt: now, uploadedBy: principal.email,
+  };
   const updated: Artifact = {
     ...artifact,
-    fileName: name,
-    contentType,
-    sizeBytes: body.byteLength,
-    hasFile: true,
+    variants: sortVariants([...artifact.variants.filter((item) => item.key !== variant), entry]),
+    updatedAt: now,
+    updatedBy: principal.email,
+  };
+  await deps.store.putArtifact(updated);
+  return updated;
+}
+
+/** Takes a variant out of the artifact. The file stays in storage (the system deletes nothing). */
+export async function removeVariant(
+  deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey,
+): Promise<Artifact> {
+  const artifact = await requireArtifact(deps.store, artifactId);
+  if (!artifact.variants.some((item) => item.key === variant)) throw new ShareError('not_found', 'variant not found');
+  const updated: Artifact = {
+    ...artifact,
+    variants: artifact.variants.filter((item) => item.key !== variant),
     updatedAt: deps.clock.now().toISOString(),
     updatedBy: principal.email,
   };
@@ -102,7 +131,7 @@ export async function uploadFile(
 
 export async function updateArtifact(
   deps: AdminDeps, principal: Principal, artifactId: string,
-  input: { title?: string; description?: string; archived?: boolean },
+  input: Partial<ArtifactTexts> & { archived?: boolean },
 ): Promise<Artifact> {
   const artifact = await requireArtifact(deps.store, artifactId);
   const now = deps.clock.now().toISOString();
@@ -113,6 +142,8 @@ export async function updateArtifact(
     ...artifact,
     title: input.title ?? artifact.title,
     description: input.description ?? artifact.description,
+    titleEn: input.titleEn ?? artifact.titleEn,
+    descriptionEn: input.descriptionEn ?? artifact.descriptionEn,
     archivedAt,
     updatedAt: now,
     updatedBy: principal.email,
@@ -218,12 +249,14 @@ export async function recordInvitation(
   return invitation;
 }
 
-/** Admins preview through the same content host as guests, with their own ticket. */
-export async function previewTicket(deps: AdminDeps & { contentBaseUrl: string }, principal: Principal, artifactId: string): Promise<string> {
+/** Admins preview a variant through the same content host as guests, with their own ticket. */
+export async function previewTicket(
+  deps: AdminDeps & { contentBaseUrl: string }, principal: Principal, artifactId: string, variant: VariantKey,
+): Promise<string> {
   const artifact = await requireArtifact(deps.store, artifactId);
-  if (!artifact.hasFile) throw new ShareError('invalid', 'no file uploaded');
+  if (!artifact.variants.some((item) => item.key === variant)) throw new ShareError('not_found', 'variant not found');
   const token = deps.ids.token();
   const expiresAt = new Date(deps.clock.now().getTime() + TICKET_LIFETIME_MS).toISOString();
-  await deps.store.putTicket({ token, artifactId, purpose: 'preview', email: principal.email, expiresAt });
+  await deps.store.putTicket({ token, artifactId, purpose: 'preview', variant, email: principal.email, expiresAt });
   return `${deps.contentBaseUrl}/api/content/${token}`;
 }

@@ -2,7 +2,9 @@
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '../src/App.js';
-import '../src/styles.css';
+import '../src/styles/fonts.css';
+import '../src/styles/tokens.css';
+import '../src/styles/app.css';
 import './demo.css';
 import { DEMO_ADMIN, DEMO_GUEST, getRole, installMockApi, setRole, type DemoRole } from './mockApi.js';
 import { navigate } from './router.js';

@@ -1,10 +1,17 @@
 import { app, type HttpRequest } from '@azure/functions';
-import { changeGrant, createArtifact, createGrant, id, updateArtifact } from '../contracts/schemas.js';
+import { changeGrant, createArtifact, createGrant, id, updateArtifact, variant } from '../contracts/schemas.js';
 import { MAX_FILE_BYTES } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { deps } from '../platform/deps.js';
 import { json, readJson, withRole } from '../platform/http.js';
 import * as admin from '../services/admin.js';
+import { externalOverview, internalOverview } from '../services/overview.js';
+
+function variantParam(value: string | null | undefined) {
+  const parsed = variant.safeParse(value);
+  if (!parsed.success) throw new ShareError('invalid', 'unknown variant');
+  return parsed.data;
+}
 
 function param(request: HttpRequest, name: string): string {
   const parsed = id.safeParse(request.params[name]);
@@ -43,9 +50,20 @@ app.http('adminUpload', {
     const artifactId = param(request, 'artifactId');
     const declared = Number(request.headers.get('content-length') ?? '0');
     if (declared > MAX_FILE_BYTES) throw new ShareError('too_large', 'file too large');
+    const key = variantParam(request.query.get('variant'));
     const fileName = request.query.get('name') ?? '';
     const body = new Uint8Array(await request.arrayBuffer());
-    return json(200, await admin.uploadFile(deps(), principal, artifactId, fileName, body));
+    return json(200, await admin.uploadFile(deps(), principal, artifactId, key, fileName, body));
+  }),
+});
+
+app.http('adminVariant', {
+  methods: ['DELETE'],
+  route: 'admin/artifacts/{artifactId}/variants/{variant}',
+  authLevel: 'anonymous',
+  handler: withRole('share_admin', async ({ request, principal }) => {
+    const artifactId = param(request, 'artifactId');
+    return json(200, await admin.removeVariant(deps(), principal, artifactId, variantParam(request.params.variant)));
   }),
 });
 
@@ -55,7 +73,8 @@ app.http('adminPreview', {
   authLevel: 'anonymous',
   handler: withRole('share_admin', async ({ request, principal }) => {
     const artifactId = param(request, 'artifactId');
-    return json(200, { contentUrl: await admin.previewTicket(deps(), principal, artifactId) });
+    const key = variantParam(request.query.get('variant'));
+    return json(200, { contentUrl: await admin.previewTicket(deps(), principal, artifactId, key) });
   }),
 });
 
@@ -91,5 +110,25 @@ app.http('adminInvitation', {
     const artifactId = param(request, 'artifactId');
     const grantId = param(request, 'grantId');
     return json(201, await admin.recordInvitation(deps(), principal, artifactId, grantId));
+  }),
+});
+
+app.http('adminOverviewExternals', {
+  methods: ['GET'],
+  route: 'admin/overview/externals',
+  authLevel: 'anonymous',
+  handler: withRole('share_admin', async () => {
+    const { store, clock } = deps();
+    return json(200, { items: await externalOverview(store, clock) });
+  }),
+});
+
+app.http('adminOverviewInternals', {
+  methods: ['GET'],
+  route: 'admin/overview/internals',
+  authLevel: 'anonymous',
+  handler: withRole('share_admin', async () => {
+    const { store, clock } = deps();
+    return json(200, { items: await internalOverview(store, clock) });
   }),
 });

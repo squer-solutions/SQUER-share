@@ -1,0 +1,87 @@
+/* SQUER design tokens (Classic), taken from the SQUER Board: navy chrome, azure brand, Museo Sans.
+   Light by default; dark follows the system setting. */
+
+:root {
+  --squer-azure: rgb(30, 174, 233);
+  --squer-navy: rgb(44, 55, 71);
+  --primary-50: rgb(210, 239, 251);
+  --primary-300: rgb(120, 206, 242);
+  --primary-500: rgb(30, 174, 233);
+  --primary-700: rgb(0, 123, 182);
+  --primary-800: rgb(0, 98, 156);
+  --success-300: rgb(74, 212, 177);
+  --success-700: rgb(0, 125, 82);
+  --warning-300: rgb(255, 166, 211);
+  --warning-700: rgb(204, 56, 131);
+  --destructive-300: rgb(255, 127, 121);
+  --destructive-700: rgb(178, 19, 11);
+
+  --font: 'Museo Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+  --fw-regular: 300;
+  --fw-medium: 500;
+  --fw-bold: 700;
+  --tracking-tight: -0.02em;
+  --tracking-eyebrow: 0.14em;
+  --r: 3px;
+  --r-btn: 4px;
+  --btn-h: 32px;
+  --glow: 0 0 0 4px rgba(30, 174, 233, 0.25);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --bg: #f0f2f5;
+  --surface: #ffffff;
+  --surface-2: #f7f9fb;
+  --recess: rgb(227, 231, 236);
+  --line: #dce3ec;
+  --line-strong: #b6c5d8;
+  --fg: #2c3747;
+  --muted: #56667b;
+  --faint: rgb(140, 152, 168);
+  --accent-soft: #e3f1fb;
+  --link: #3569a4;
+  --ok: var(--success-700);
+  --ok-bg: rgb(210, 244, 236);
+  --warn: var(--warning-700);
+  --warn-bg: rgb(255, 240, 248);
+  --crit: var(--destructive-700);
+  --crit-bg: rgb(255, 223, 221);
+  --logo-word: #f1f5fa;
+  --hdr-bg: var(--squer-navy);
+  --hdr-fg: #f1f5fa;
+  --hdr-muted: #c1ccda;
+  --hdr-line: #4a5b70;
+  --hdr-link: #98cce8;
+  --hdr-active: #41536c;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: var(--squer-navy);
+    --surface: rgb(52, 65, 84);
+    --surface-2: rgb(58, 73, 94);
+    --recess: rgb(37, 48, 65);
+    --line: rgba(255, 255, 255, 0.14);
+    --line-strong: rgba(255, 255, 255, 0.32);
+    --fg: #ffffff;
+    --muted: rgb(196, 206, 219);
+    --faint: rgba(255, 255, 255, 0.65);
+    --accent-soft: rgba(30, 174, 233, 0.16);
+    --link: var(--primary-300);
+    --ok: var(--success-300);
+    --ok-bg: rgba(4, 175, 132, 0.18);
+    --warn: var(--warning-300);
+    --warn-bg: rgba(255, 107, 182, 0.16);
+    --crit: var(--destructive-300);
+    --crit-bg: rgba(229, 70, 62, 0.18);
+    --hdr-bg: rgb(37, 48, 65);
+    --hdr-line: rgba(255, 255, 255, 0.14);
+    color-scheme: dark;
+  }
+}

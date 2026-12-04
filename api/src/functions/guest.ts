@@ -1,8 +1,8 @@
 import { app } from '@azure/functions';
-import { id } from '../contracts/schemas.js';
+import { id, openRequest } from '../contracts/schemas.js';
 import { ShareError } from '../domain/errors.js';
 import { deps } from '../platform/deps.js';
-import { json, withRole } from '../platform/http.js';
+import { json, readJson, withRole } from '../platform/http.js';
 import { listForGuest, openArtifact } from '../services/guest.js';
 
 app.http('guestList', {
@@ -19,6 +19,7 @@ app.http('guestOpen', {
   handler: withRole('guest', async ({ request, principal }) => {
     const artifactId = id.safeParse(request.params.id);
     if (!artifactId.success) throw new ShareError('not_found', 'artifact not found');
-    return json(200, await openArtifact(deps(), principal, artifactId.data));
+    const wish = await readJson(request, openRequest);
+    return json(200, await openArtifact(deps(), principal, artifactId.data, wish));
   }),
 });

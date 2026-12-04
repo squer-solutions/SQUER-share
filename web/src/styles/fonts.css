@@ -1,0 +1,5 @@
+/* Museo Sans, the SQUER typeface; the same files as in the SQUER Board. */
+@font-face { font-family: 'Museo Sans'; src: url('./fonts/museo-sans-300.woff2') format('woff2'); font-weight: 100 399; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Museo Sans'; src: url('./fonts/museo-sans-500.woff2') format('woff2'); font-weight: 400 599; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Museo Sans'; src: url('./fonts/museo-sans-700.woff2') format('woff2'); font-weight: 600 799; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Museo Sans'; src: url('./fonts/museo-sans-900.woff2') format('woff2'); font-weight: 800 1000; font-style: normal; font-display: swap; }

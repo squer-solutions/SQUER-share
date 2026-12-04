@@ -1,3 +1,4 @@
+import type { VariantKey } from './variants.js';
 import type { Artifact, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from './types.js';
 
 /** Everything the services need from storage. Implemented by store/azureStore.ts and store/memoryStore.ts. */
@@ -10,18 +11,22 @@ export interface ShareStore {
   listGrantsByArtifact(artifactId: string): Promise<Grant[]>;
   listGrantsByEmail(email: string): Promise<Grant[]>;
   putGrant(grant: Grant): Promise<void>;
+  listAllGrants(): Promise<Grant[]>;
 
   addView(view: ViewEvent): Promise<void>;
   listViewsByArtifact(artifactId: string): Promise<ViewEvent[]>;
+  listAllViews(): Promise<ViewEvent[]>;
 
   addInvitation(invitation: Invitation): Promise<void>;
   listInvitationsByArtifact(artifactId: string): Promise<Invitation[]>;
+  listAllInvitations(): Promise<Invitation[]>;
 
   putTicket(ticket: ContentTicket): Promise<void>;
   getTicket(token: string): Promise<ContentTicket | undefined>;
 
-  putFile(artifactId: string, file: StoredFile): Promise<void>;
-  getFile(artifactId: string): Promise<StoredFile | undefined>;
+  /** Overwrites the file of one variant; blob versioning keeps the earlier one. */
+  putFile(artifactId: string, variant: VariantKey, file: StoredFile): Promise<void>;
+  getFile(artifactId: string, variant: VariantKey): Promise<StoredFile | undefined>;
 }
 
 export interface Clock {

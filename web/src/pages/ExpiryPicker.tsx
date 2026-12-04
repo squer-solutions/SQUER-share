@@ -17,8 +17,8 @@ export function ExpiryPicker({ choice, date, onChange }: Props) {
   };
   const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   return (
-    <span className="expiry">
-      <select aria-label={t('grantDuration')} value={choice} onChange={(e) => onChange(e.target.value, date)}>
+    <span className="row">
+      <select aria-label={t('inviteDuration')} value={choice} onChange={(e) => onChange(e.target.value, date)}>
         {DURATIONS.map((value) => <option key={value} value={value}>{label(value)}</option>)}
       </select>
       {choice === 'date' && (

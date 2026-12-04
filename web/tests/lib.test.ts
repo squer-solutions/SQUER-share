@@ -3,6 +3,7 @@ import { share as de } from '../src/i18n/de/share.js';
 import { share as en } from '../src/i18n/en/share.js';
 import { bodyToHtml, draftInvitation, expiryFrom } from '../src/lib/invitation.js';
 import { parseRoute } from '../src/lib/routes.js';
+import { detectDevice, localized } from '../src/lib/variants.js';
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
@@ -12,6 +13,8 @@ describe('router', () => {
     expect(parseRoute(`/a/${ID}`)).toEqual({ page: 'viewer', id: ID });
     expect(parseRoute('/admin')).toEqual({ page: 'adminList' });
     expect(parseRoute(`/admin/a/${ID}`)).toEqual({ page: 'adminArtifact', id: ID });
+    expect(parseRoute('/admin/externe')).toEqual({ page: 'externals' });
+    expect(parseRoute('/admin/interne')).toEqual({ page: 'internals' });
     expect(parseRoute('/a/../admin')).toEqual({ page: 'unknown' });
   });
 });
@@ -46,5 +49,18 @@ describe('invitation', () => {
 describe('texts', () => {
   it('has the same keys in German and English', () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(de).sort());
+  });
+});
+
+describe('variants in the display', () => {
+  it('uses the English text only when it exists', () => {
+    expect(localized('en', 'Titel', 'Title')).toBe('Title');
+    expect(localized('en', 'Titel', ' ')).toBe('Titel');
+    expect(localized('de', 'Titel', 'Title')).toBe('Titel');
+  });
+
+  it('treats narrow screens as phones', () => {
+    expect(detectDevice(390)).toBe('mobile');
+    expect(detectDevice(1280)).toBe('desktop');
   });
 });

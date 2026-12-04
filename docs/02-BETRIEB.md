@@ -61,9 +61,9 @@ Application Insights `appi-share` (Fehler der Functions), Budget `budget-share` 
 ## 6. Abnahme nach der Einrichtung
 
 1. Ein Konto ohne App-Rolle landet nach dem SQUER-Login auf „kein Zugriff“. Ein Konto mit Rolle sieht `/admin`.
-2. HTML-Artefakt hochladen, Vorschau öffnen. Die Seite läuft, CDN-Skripte laden, `fetch` nach außen ist blockiert.
-3. Eine private Testadresse freigeben (30 Tage) und die Einladung senden. Die Mail kommt aus dem eigenen Postfach und liegt in den Gesendeten Elementen.
-4. Mit der Testadresse anmelden. Nur dieses Artefakt ist sichtbar; der Aufruf erscheint in der Verwaltung.
+2. HTML-Artefakt in vier Fassungen hochladen (DE/EN × Desktop/Handy), Vorschau jeder Fassung öffnen. Die Seite läuft, CDN-Skripte laden, `fetch` nach außen ist blockiert.
+3. Eine private Testadresse einladen (30 Tage). Die Mail kommt aus dem eigenen Postfach und liegt in den Gesendeten Elementen.
+4. Mit der Testadresse anmelden, am Desktop und am Handy, Oberfläche auf Deutsch und auf Englisch. Nur dieses Artefakt ist sichtbar, jeweils die passende Fassung; die Aufrufe erscheinen mit Fassung in der Verwaltung und in der Übersicht „Externe“.
 5. Eine andere Adresse meldet sich an und sieht nichts. Ein direkter Aufruf von `/a/<id>` zeigt „nicht verfügbar“.
 6. Freigabe widerrufen. Das geöffnete Artefakt lädt nach einem Neuladen nicht mehr.
 7. `scripts/check-direct-access.sh <function-host>` meldet keinen Fehler.

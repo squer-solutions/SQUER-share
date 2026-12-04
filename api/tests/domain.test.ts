@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { contentHeaders, contentTypeFor, safeFileName } from '../src/domain/content.js';
 import { activeGrantFor, grantStatus, isValidEmail, normalizeEmail } from '../src/domain/grants.js';
 import { rolesFor } from '../src/domain/roles.js';
+import { pickVariant } from '../src/domain/variants.js';
 import type { Grant } from '../src/domain/types.js';
 
 const config = { internalTenantId: 'tenant-squer', adminAppRole: 'Share.Admin' };
@@ -79,5 +80,15 @@ describe('content', () => {
     const csp = contentHeaders('application/pdf', 'https://share.squer.io')['Content-Security-Policy'] ?? '';
     expect(csp).not.toContain('sandbox');
     expect(csp).toContain('frame-ancestors');
+  });
+});
+
+describe('variant choice', () => {
+  it('prefers the exact match, then the language, then the device', () => {
+    expect(pickVariant(['de-desktop', 'de-mobile', 'en-desktop', 'en-mobile'], 'en', 'mobile')).toBe('en-mobile');
+    expect(pickVariant(['de-mobile', 'en-desktop'], 'en', 'mobile')).toBe('en-desktop');
+    expect(pickVariant(['de-mobile', 'de-desktop'], 'en', 'mobile')).toBe('de-mobile');
+    expect(pickVariant(['de-desktop'], 'en', 'mobile')).toBe('de-desktop');
+    expect(pickVariant([], 'de', 'desktop')).toBeUndefined();
   });
 });

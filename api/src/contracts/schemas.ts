@@ -13,12 +13,24 @@ export const rolesRequest = z.object({
 export const createArtifact = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).default(''),
+  titleEn: z.string().trim().max(200).default(''),
+  descriptionEn: z.string().trim().max(2000).default(''),
 });
 
 export const updateArtifact = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   description: z.string().trim().max(2000).optional(),
+  titleEn: z.string().trim().max(200).optional(),
+  descriptionEn: z.string().trim().max(2000).optional(),
   archived: z.boolean().optional(),
+});
+
+export const variant = z.enum(['de-desktop', 'de-mobile', 'en-desktop', 'en-mobile']);
+
+/** What the viewer asks for; the API picks the best available variant. */
+export const openRequest = z.object({
+  language: z.enum(['de', 'en']).default('de'),
+  device: z.enum(['desktop', 'mobile']).default('desktop'),
 });
 
 export const createGrant = z.object({

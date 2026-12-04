@@ -6,8 +6,10 @@ import { ShareError } from '../../api/src/domain/errors.js';
 import * as admin from '../../api/src/services/admin.js';
 import { fileForTicket } from '../../api/src/services/content.js';
 import { listForGuest, openArtifact } from '../../api/src/services/guest.js';
+import { externalOverview, internalOverview } from '../../api/src/services/overview.js';
+import { parseVariant } from '../../api/src/domain/variants.js';
 import { MemoryStore } from '../../api/src/store/memoryStore.js';
-import { diagramSvg, offerHtml, pitchHtml } from './samples.js';
+import { diagramSvg, diagramSvgEn, offerHtml, pitchHtml } from './samples.js';
 
 export type DemoRole = 'anonymous' | 'guest' | 'admin';
 
@@ -36,34 +38,49 @@ async function seed(): Promise<void> {
   const pitch = await admin.createArtifact(deps, DEMO_ADMIN, {
     title: 'Pitch: Plattform-Modernisierung',
     description: 'Unser Vorschlag in drei Phasen, als interaktive Seite.',
+    titleEn: 'Pitch: platform modernisation',
+    descriptionEn: 'Our proposal in three phases, as an interactive page.',
   });
-  await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'pitch-plattform.html', encode(pitchHtml));
+  await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'de-desktop', 'pitch-de-desktop.html', encode(pitchHtml('de', false)));
+  await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'de-mobile', 'pitch-de-handy.html', encode(pitchHtml('de', true)));
+  await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-desktop', 'pitch-en-desktop.html', encode(pitchHtml('en', false)));
+  await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-mobile', 'pitch-en-mobile.html', encode(pitchHtml('en', true)));
   const g1 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(30) });
-  const g2 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'thomas.berger@example.com', expiresAt: null });
+  const g2 = await admin.grantAccess(deps, OTHER_ADMIN, pitch.id, { email: 'thomas.berger@example.com', expiresAt: null });
   const g3 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'alt.kontakt@example.com', expiresAt: null });
   await admin.revokeGrant(deps, DEMO_ADMIN, pitch.id, g3.id);
   await admin.recordInvitation(deps, DEMO_ADMIN, pitch.id, g1.id);
-  await admin.recordInvitation(deps, DEMO_ADMIN, pitch.id, g2.id);
-  for (const [grant, email, hoursAgo] of [[g1, DEMO_GUEST.email, 26], [g1, DEMO_GUEST.email, 3], [g2, 'thomas.berger@example.com', 50]] as const) {
-    await store.addView({ id: ids.id(), artifactId: pitch.id, grantId: grant.id, email, at: new Date(Date.now() - hoursAgo * 3600 * 1000).toISOString() });
+  await admin.recordInvitation(deps, OTHER_ADMIN, pitch.id, g2.id);
+  await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(14) });
+  const seen = [
+    [g1, DEMO_GUEST.email, 'de-desktop', 26], [g1, DEMO_GUEST.email, 'de-mobile', 3], [g2, 'thomas.berger@example.com', 'en-desktop', 50],
+  ] as const;
+  for (const [grant, email, variant, hoursAgo] of seen) {
+    const at = new Date(Date.now() - hoursAgo * 3600 * 1000).toISOString();
+    await store.addView({ id: ids.id(), artifactId: pitch.id, grantId: grant.id, variant, email, at });
   }
 
   const offer = await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Angebot – Übersicht', description: 'Zusammenfassung des Angebots.' });
-  await admin.uploadFile(deps, OTHER_ADMIN, offer.id, 'angebot.html', encode(offerHtml));
-  await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: DEMO_GUEST.email, expiresAt: null });
+  await admin.uploadFile(deps, OTHER_ADMIN, offer.id, 'de-desktop', 'angebot.html', encode(offerHtml));
+  const g4 = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: DEMO_GUEST.email, expiresAt: null });
+  await admin.recordInvitation(deps, OTHER_ADMIN, offer.id, g4.id);
   const expired = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(1) });
   await store.putGrant({ ...expired, expiresAt: new Date(Date.now() - 2 * DAY).toISOString() });
 
-  const diagram = await admin.createArtifact(deps, DEMO_ADMIN, { title: 'Architekturskizze', description: 'Zielbild als Grafik.' });
-  await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'architektur.svg', encode(diagramSvg));
-  await admin.grantAccess(deps, DEMO_ADMIN, diagram.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(7) });
+  const diagram = await admin.createArtifact(deps, DEMO_ADMIN, {
+    title: 'Architekturskizze', description: 'Zielbild als Grafik.', titleEn: 'Architecture sketch', descriptionEn: 'Target picture as a graphic.',
+  });
+  await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'de-desktop', 'architektur.svg', encode(diagramSvg));
+  await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'en-desktop', 'architecture.svg', encode(diagramSvgEn));
+  const g5 = await admin.grantAccess(deps, DEMO_ADMIN, diagram.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(7) });
+  await admin.recordInvitation(deps, DEMO_ADMIN, diagram.id, g5.id);
 
   const old = await admin.createArtifact(deps, DEMO_ADMIN, { title: 'Pitch 2025 (alte Fassung)', description: '' });
-  await admin.uploadFile(deps, DEMO_ADMIN, old.id, 'pitch-2025.html', encode(offerHtml));
+  await admin.uploadFile(deps, DEMO_ADMIN, old.id, 'de-desktop', 'pitch-2025.html', encode(offerHtml));
   await admin.grantAccess(deps, DEMO_ADMIN, old.id, { email: DEMO_GUEST.email, expiresAt: null });
   await admin.updateArtifact(deps, DEMO_ADMIN, old.id, { archived: true });
 
-  await admin.createArtifact(deps, DEMO_ADMIN, { title: 'Workshop-Unterlagen (Entwurf)', description: '' });
+  await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Workshop-Unterlagen (Entwurf)', description: '' });
 }
 
 const ready = seed();
@@ -97,6 +114,7 @@ async function readBody(init?: RequestInit): Promise<Record<string, unknown>> {
 }
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
+// Matches the zod defaults of the real API; the demo skips the schema check.
 const expiry = (value: unknown) => (typeof value === 'string' ? value : null);
 
 async function route(method: string, url: URL, init?: RequestInit): Promise<Response> {
@@ -113,7 +131,10 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (path === '/api/me/artifacts') return respond(200, { items: await listForGuest(deps, me) });
     const open = /^\/api\/me\/artifacts\/([^/]+)\/open$/.exec(path);
     if (open?.[1]) {
-      const opened = await openArtifact(deps, me, open[1]);
+      const body = await readBody(init);
+      const language = body.language === 'en' ? 'en' : 'de';
+      const device = body.device === 'mobile' ? 'mobile' : 'desktop';
+      const opened = await openArtifact(deps, me, open[1], { language, device });
       return respond(200, { ...opened, contentUrl: await resolveContent(opened.contentUrl) });
     }
   }
@@ -121,9 +142,13 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   if (path.startsWith('/api/admin/')) {
     if (!me.roles.includes('share_admin')) return respond(403, { error: 'forbidden' });
     const body = await readBody(init);
+    if (path === '/api/admin/overview/externals') return respond(200, { items: await externalOverview(store, clock) });
+    if (path === '/api/admin/overview/internals') return respond(200, { items: await internalOverview(store, clock) });
     if (path === '/api/admin/artifacts') {
       if (method === 'GET') return respond(200, { items: await admin.listArtifacts(deps) });
-      return respond(201, await admin.createArtifact(deps, me, { title: str(body.title), description: str(body.description) }));
+      return respond(201, await admin.createArtifact(deps, me, {
+        title: str(body.title), description: str(body.description), titleEn: str(body.titleEn), descriptionEn: str(body.descriptionEn),
+      }));
     }
     const parts = path.replace('/api/admin/artifacts/', '').split('/');
     const [id = '', sub, grantId, tail] = parts;
@@ -131,12 +156,14 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       if (method === 'GET') return respond(200, await admin.artifactDetails(deps, id));
       return respond(200, await admin.updateArtifact(deps, me, id, body));
     }
-    if (sub === 'file' && init?.body instanceof Blob) {
+    const variant = parseVariant(sub === 'variants' ? grantId : url.searchParams.get('variant'));
+    if (sub === 'file' && init?.body instanceof Blob && variant) {
       const bytes = new Uint8Array(await init.body.arrayBuffer());
-      return respond(200, await admin.uploadFile(deps, me, id, url.searchParams.get('name') ?? '', bytes));
+      return respond(200, await admin.uploadFile(deps, me, id, variant, url.searchParams.get('name') ?? '', bytes));
     }
-    if (sub === 'preview') {
-      return respond(200, { contentUrl: await resolveContent(await admin.previewTicket(deps, me, id)) });
+    if (sub === 'variants' && variant) return respond(200, await admin.removeVariant(deps, me, id, variant));
+    if (sub === 'preview' && variant) {
+      return respond(200, { contentUrl: await resolveContent(await admin.previewTicket(deps, me, id, variant)) });
     }
     if (sub === 'grants' && !grantId) {
       return respond(201, await admin.grantAccess(deps, me, id, { email: str(body.email), expiresAt: expiry(body.expiresAt) }));

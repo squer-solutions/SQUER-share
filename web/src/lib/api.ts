@@ -1,4 +1,7 @@
-import type { Artifact, ArtifactDetails, ArtifactSummary, GrantView, GuestArtifact, Me, OpenedArtifact } from './types.js';
+import type {
+  Artifact, ArtifactDetails, ArtifactSummary, Device, ExternalPerson, Grant, GuestArtifact, InternalPerson, Language, Me,
+  OpenedArtifact, VariantKey,
+} from './types.js';
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -33,25 +36,35 @@ export async function fetchMe(): Promise<Me | null> {
 
 export const guestApi = {
   list: () => call<{ items: GuestArtifact[] }>('GET', '/api/me/artifacts').then((data) => data.items),
-  open: (id: string) => call<OpenedArtifact>('POST', `/api/me/artifacts/${encodeURIComponent(id)}/open`),
+  open: (id: string, language: Language, device: Device) =>
+    call<OpenedArtifact>('POST', `/api/me/artifacts/${encodeURIComponent(id)}/open`, { language, device }),
 };
 
 const base = (id: string) => `/api/admin/artifacts/${encodeURIComponent(id)}`;
 
+export interface ArtifactTexts {
+  title: string;
+  description: string;
+  titleEn: string;
+  descriptionEn: string;
+}
+
 export const adminApi = {
   list: () => call<{ items: ArtifactSummary[] }>('GET', '/api/admin/artifacts').then((data) => data.items),
-  create: (title: string, description: string) => call<Artifact>('POST', '/api/admin/artifacts', { title, description }),
+  create: (texts: ArtifactTexts) => call<Artifact>('POST', '/api/admin/artifacts', texts),
   details: (id: string) => call<ArtifactDetails>('GET', base(id)),
-  update: (id: string, input: { title?: string; description?: string; archived?: boolean }) =>
-    call<Artifact>('PATCH', base(id), input),
-  upload: (id: string, file: File) =>
-    call<Artifact>('PUT', `${base(id)}/file?name=${encodeURIComponent(file.name)}`, undefined, file),
-  preview: (id: string) => call<{ contentUrl: string }>('POST', `${base(id)}/preview`),
+  update: (id: string, input: Partial<ArtifactTexts> & { archived?: boolean }) => call<Artifact>('PATCH', base(id), input),
+  upload: (id: string, variant: VariantKey, file: File) =>
+    call<Artifact>('PUT', `${base(id)}/file?variant=${variant}&name=${encodeURIComponent(file.name)}`, undefined, file),
+  removeVariant: (id: string, variant: VariantKey) => call<Artifact>('DELETE', `${base(id)}/variants/${variant}`),
+  preview: (id: string, variant: VariantKey) => call<{ contentUrl: string }>('POST', `${base(id)}/preview?variant=${variant}`),
   grant: (id: string, email: string, expiresAt: string | null) =>
-    call<GrantView>('POST', `${base(id)}/grants`, { email, expiresAt }),
+    call<Grant>('POST', `${base(id)}/grants`, { email, expiresAt }),
   changeExpiry: (id: string, grantId: string, expiresAt: string | null) =>
-    call<GrantView>('PATCH', `${base(id)}/grants/${encodeURIComponent(grantId)}`, { expiresAt }),
-  revoke: (id: string, grantId: string) => call<GrantView>('DELETE', `${base(id)}/grants/${encodeURIComponent(grantId)}`),
+    call<Grant>('PATCH', `${base(id)}/grants/${encodeURIComponent(grantId)}`, { expiresAt }),
+  revoke: (id: string, grantId: string) => call<Grant>('DELETE', `${base(id)}/grants/${encodeURIComponent(grantId)}`),
   recordInvitation: (id: string, grantId: string) =>
     call<unknown>('POST', `${base(id)}/grants/${encodeURIComponent(grantId)}/invitations`),
+  externals: () => call<{ items: ExternalPerson[] }>('GET', '/api/admin/overview/externals').then((data) => data.items),
+  internals: () => call<{ items: InternalPerson[] }>('GET', '/api/admin/overview/internals').then((data) => data.items),
 };

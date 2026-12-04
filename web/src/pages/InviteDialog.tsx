@@ -1,31 +1,47 @@
 import { useState } from 'react';
-import { useI18n, type Language } from '../i18n/index.js';
+import { formatDate, useI18n, type Language } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
 import { bodyToHtml, draftInvitation } from '../lib/invitation.js';
 import { mailConfigured, sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
 import { portalUrl } from '../lib/portal.js';
-import type { Artifact, GrantView } from '../lib/types.js';
+import type { Artifact } from '../lib/types.js';
+import { localized } from '../lib/variants.js';
+
+/** A new invitation (shares on send) or a repeated one for an existing grant. */
+export type InviteTarget =
+  | { kind: 'new'; email: string; expiresAt: string | null }
+  | { kind: 'again'; grantId: string; email: string; expiresAt: string | null };
 
 interface Props {
   artifact: Artifact;
-  grant: GrantView;
+  target: InviteTarget;
   senderEmail: string;
-  onDone(): void;
+  onDone(message: string, ok: boolean): void;
   onCancel(): void;
 }
 
-/** The sender sees and edits the exact text; nothing is sent before the click on "send". */
-export function InviteDialog({ artifact, grant, senderEmail, onDone, onCancel }: Props) {
+/**
+ * The sender sees and edits the exact text. On "send" the artifact is shared with the address
+ * (for a new invitation), the mail goes out from the sender's own mailbox and the invitation is
+ * recorded. Nothing happens before the click.
+ */
+export function InviteDialog({ artifact, target, senderEmail, onDone, onCancel }: Props) {
   const { t, language: uiLanguage } = useI18n();
   const link = portalUrl(`/a/${artifact.id}`);
   const draft = (language: Language) => draftInvitation({
-    language, title: artifact.title, link, email: grant.email, expiresAt: grant.expiresAt, sender: senderEmail,
+    language,
+    title: localized(language, artifact.title, artifact.titleEn),
+    link,
+    email: target.email,
+    expiresAt: target.expiresAt,
+    sender: senderEmail,
   });
   const [language, setLanguage] = useState<Language>(uiLanguage);
   const [subject, setSubject] = useState(draft(uiLanguage).subject);
   const [body, setBody] = useState(draft(uiLanguage).body);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const access = target.expiresAt ? formatDate(uiLanguage, target.expiresAt) : t('grantUnlimited');
 
   function switchLanguage(next: Language) {
     setLanguage(next);
@@ -36,37 +52,56 @@ export function InviteDialog({ artifact, grant, senderEmail, onDone, onCancel }:
   async function send() {
     setBusy(true);
     setMessage(null);
+    let grantId = target.kind === 'again' ? target.grantId : '';
     try {
-      await sendFromOwnMailbox(senderEmail, { to: grant.email, subject, html: bodyToHtml(body, link) });
-      await adminApi.recordInvitation(artifact.id, grant.id);
-      onDone();
-    } catch (error) {
-      setMessage(error instanceof WrongAccountError
-        ? t('inviteWrongAccount', { account: error.account, email: senderEmail })
-        : t('error'));
+      if (target.kind === 'new') grantId = (await adminApi.grant(artifact.id, target.email, target.expiresAt)).id;
+    } catch {
+      setMessage(t('error'));
       setBusy(false);
+      return;
+    }
+    try {
+      await sendFromOwnMailbox(senderEmail, { to: target.email, subject, html: bodyToHtml(body, link) });
+      await adminApi.recordInvitation(artifact.id, grantId);
+      onDone(t('inviteSent', { email: target.email }), true);
+    } catch (error) {
+      const reason = error instanceof WrongAccountError
+        ? t('inviteWrongAccount', { account: error.account, email: senderEmail })
+        : '';
+      if (target.kind === 'again') {
+        setMessage(reason || t('error'));
+        setBusy(false);
+        return;
+      }
+      // The grant exists now; the list shows it as "shared, e-mail not sent" with "invite again".
+      onDone(`${reason} ${t('inviteGrantedNotSent', { email: target.email })}`.trim(), false);
     }
   }
 
   return (
     <div className="dialog" role="dialog" aria-modal="true">
       <div className="panel">
-        <h2>{t('inviteTitle', { email: grant.email })}</h2>
-        <p className="muted small">{t('inviteFrom', { email: senderEmail })}</p>
-        {!mailConfigured() && <p className="error">{t('inviteNotConfigured')}</p>}
-        <label>{t('inviteLanguage')}
-          <select value={language} onChange={(e) => switchLanguage(e.target.value === 'en' ? 'en' : 'de')}>
-            <option value="de">Deutsch</option>
-            <option value="en">English</option>
-          </select>
+        <span className="eyebrow">{t('inviteSection')}</span>
+        <h2>{t('inviteTitle', { email: target.email })}</h2>
+        <p className="small muted">{t('inviteFrom', { email: senderEmail })}</p>
+        <p className="small"><span className="tag active">{t('inviteAccess', { access })}</span></p>
+        {!mailConfigured() && <p className="warnbox">{t('inviteNotConfigured')}</p>}
+        <label className="field"><span>{t('inviteLanguage')}</span>
+          <span className="seg">
+            {(['de', 'en'] as const).map((item) => (
+              <button type="button" key={item} className={language === item ? 'on' : ''} onClick={() => switchLanguage(item)}>{t(`lang_${item}`)}</button>
+            ))}
+          </span>
         </label>
-        <label>{t('inviteSubject')}<input value={subject} maxLength={250} onChange={(e) => setSubject(e.target.value)} /></label>
-        <label>{t('inviteBody')}<textarea rows={12} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+        <label className="field"><span>{t('inviteSubject')}</span>
+          <input value={subject} maxLength={250} onChange={(e) => setSubject(e.target.value)} /></label>
+        <label className="field"><span>{t('inviteBody')}</span>
+          <textarea rows={12} value={body} onChange={(e) => setBody(e.target.value)} /></label>
         {message && <p className="error">{message}</p>}
         <div className="actions">
-          <button onClick={onCancel} disabled={busy}>{t('inviteCancel')}</button>
-          <button className="primary" onClick={send} disabled={busy || !mailConfigured() || !subject.trim() || !body.trim()}>
-            {t('inviteSend')}
+          <button className="btn" onClick={onCancel} disabled={busy}>{t('cancel')}</button>
+          <button className="btn primary" onClick={send} disabled={busy || !mailConfigured() || !subject.trim() || !body.trim()}>
+            {target.kind === 'new' ? t('inviteSend') : t('inviteSendAgain')}
           </button>
         </div>
       </div>

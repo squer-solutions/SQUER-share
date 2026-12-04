@@ -6,12 +6,15 @@ export function Login() {
   const target = encodeURIComponent(window.location.pathname);
   return (
     <main className="narrow">
-      <h1>{t('loginTitle')}</h1>
-      <p>{t('loginText')}</p>
-      <a className="button primary" href={`/.auth/login/externalid?post_login_redirect_uri=${target}`}>{t('loginGuest')}</a>
-      <p className="muted small">
-        <a href="/.auth/login/aad?post_login_redirect_uri=/admin">{t('loginInternal')}</a>
-      </p>
+      <section className="login">
+        <span className="eyebrow">{t('loginEyebrow')}</span>
+        <h1>{t('loginTitle')}</h1>
+        <p>{t('loginText')}</p>
+        <div className="actions">
+          <a className="btn primary big" href={`/.auth/login/externalid?post_login_redirect_uri=${target}`}>{t('loginGuest')}</a>
+        </div>
+        <p className="small"><a href="/.auth/login/aad?post_login_redirect_uri=/admin">{t('loginInternal')}</a></p>
+      </section>
     </main>
   );
 }
@@ -20,8 +23,10 @@ export function NoAccess() {
   const { t } = useI18n();
   return (
     <main className="narrow">
-      <p>{t('noAccess')}</p>
-      <a className="button" href="/.auth/logout?post_logout_redirect_uri=/">{t('signOut')}</a>
+      <section className="login">
+        <p>{t('noAccess')}</p>
+        <div className="actions"><a className="btn" href="/.auth/logout?post_logout_redirect_uri=/">{t('signOut')}</a></div>
+      </section>
     </main>
   );
 }
