@@ -59,10 +59,10 @@ Scheitert der Versand, bleibt die Freigabe bestehen und ist als „freigegeben, 
 **Ansehen** ([S-20](03-ENTSCHEIDUNGEN.md)). Externe öffnen den Link `https://<portal>/a/<id>` aus der Einladung und melden sich mit E-Mail und Einmalcode an. Die Liste zeigt nur aktive Freigaben ihrer Adresse, mit Titel und Beschreibung in der Sprache ihrer Oberfläche; der Link aus der Einladung zeigt nur dieses Artefakt. Gibt es beide Sprachen, wählt die Person beim Öffnen „Auf Deutsch öffnen“ oder „Open in English“; sonst gibt es einen Knopf „Öffnen“. Das Artefakt öffnet sich **in einem neuen Fenster, ganzseitig**, nicht eingebettet in das Portal:
 1. Der Klick öffnet `/a/<id>/oeffnen/<de|en>` in einem neuen Tab (synchron, damit kein Popup-Blocker eingreift).
 2. Diese Seite schickt Sprache und Geräteart. Die Geräteart ergibt sich aus der Breite des neuen Fensters (Handy bis 640 px); die Person wählt sie nicht.
-3. Die API wählt die Fassung: zuerst die genaue, dann dieselbe Sprache in der anderen Ansicht, dann die andere Sprache. Sie prüft die Freigabe, protokolliert den Aufruf mit der Fassung und gibt ein Ticket aus (10 Minuten gültig).
+3. Die API wählt die Fassung: zuerst die genaue, dann dieselbe Sprache in der anderen Ansicht, dann die andere Sprache. Sie prüft die Freigabe, protokolliert den Aufruf mit der Fassung und gibt ein Einmal-Ticket aus (innerhalb von 60 Sekunden einzulösen, danach 20 Sekunden Nachfrist, [S-30](03-ENTSCHEIDUNGEN.md)).
 4. Die Seite ersetzt sich durch den Inhalt (`location.replace`). Das Artefakt füllt das Fenster und sieht aus wie in Claude erstellt, unabhängig vom Design des Portals. Nur wenn es lediglich eine Handy-Fassung gibt und der Bildschirm groß ist, bleibt sie in einem Rahmen in Handy-Breite.
 
-Der Content-Host prüft bei jeder Auslieferung die Freigabe erneut. Ein Neuladen nach Ablauf des Tickets zeigt eine Seite mit dem Link zurück ins Portal. Die Vorschau in der Verwaltung öffnet genauso ein neues Fenster (`/admin/a/<id>/vorschau/<fassung>`); eine Handy-Fassung erscheint dort am Desktop im Rahmen.
+Der Content-Host prüft bei jeder Auslieferung die Freigabe erneut und liefert ein Ticket nur einmal aus ([04-SICHERHEIT.md](04-SICHERHEIT.md) §2). Ein verbrauchtes oder zu spät eingelöstes Ticket zeigt eine Seite mit dem Link zurück ins Portal; ein Aufruf der Ticket-URL direkt in der Adresszeile zeigt den Hinweis, das Artefakt über das Portal zu öffnen. Die Vorschau in der Verwaltung öffnet genauso ein neues Fenster (`/admin/a/<id>/vorschau/<fassung>`); eine Handy-Fassung erscheint dort am Desktop im Rahmen.
 
 **Übersichten** ([S-17](03-ENTSCHEIDUNGEN.md), [S-13](03-ENTSCHEIDUNGEN.md)), für Mitarbeitende auf die Artefakte beschränkt, die sie sehen dürfen; Admins sehen alles:
 - **Externe:** je Adresse, wie viele Artefakte sie derzeit sieht und wann sie zuletzt geöffnet hat. Aufgeklappt stehen je Artefakt Status, Ablauf, Aufrufe und wer eingeladen hat.
@@ -78,7 +78,7 @@ Der Content-Host prüft bei jeder Auslieferung die Freigabe erneut. Ein Neuladen
 | `grants` | `grant` | Artefakt, E-Mail, Ablauf (leer = unbefristet), angelegt von, widerrufen am/von |
 | `views` | Artefakt-ID | Freigabe, Fassung, E-Mail, Zeitpunkt |
 | `invitations` | Artefakt-ID | Freigabe, E-Mail, gesendet am/von |
-| `tickets` | `ticket` | Artefakt, Fassung, Zweck (`view`/`preview`), E-Mail, Ablauf |
+| `tickets` | `ticket` | Artefakt, Fassung, Zweck (`view`/`preview`), E-Mail, Ablauf (Frist für den ersten Abruf), erster Abruf (`firstUsedAt`, leer = unbenutzt) |
 
 Dateien liegen als `artifacts/<id>/<fassung>` im Blob Storage (z. B. `…/en-mobile`). Durch die Versionierung bleibt jeder frühere Upload abrufbar, bis das Artefakt nach dem Papierkorb endgültig gelöscht wird; dann löscht `purgeTrash` alle Versionen. Freigaben und Artefakte liegen in je einer Partition. Das reicht für einige Tausend Einträge; darüber braucht es einen Index je E-Mail-Adresse ([S-6](03-ENTSCHEIDUNGEN.md)).
 
@@ -97,6 +97,6 @@ Mitarbeitende erstellen Artefakte in Claude. Zwei Bausteine bringen sie unverän
 | `delete_artifact`, `restore_artifact`, `list_trash` | in den Papierkorb verschieben („löschen“), wiederherstellen, Papierkorb mit Datum der endgültigen Löschung |
 | `upload_version`, `remove_version` | Fassung hochladen oder ersetzen (höchstens 8 MB), Fassung herausnehmen |
 | `change_grant_expiry`, `revoke_grant` | Ablauf einer Freigabe ändern (Tage, Datum, unbefristet); Freigabe widerrufen, endgültig ([S-23](03-ENTSCHEIDUNGEN.md)) |
-| `preview_link` | Link auf eine Fassung, 10 Minuten gültig |
+| `preview_link` | Link auf die Vorschau einer Fassung im Portal (`/admin/a/<id>/vorschau/<fassung>`, mit Anmeldung); kein Ticket, weil sich eine Ticket-URL nicht als Link öffnen lässt ([S-30](03-ENTSCHEIDUNGEN.md)) |
 
 Neue Empfänger einladen gibt es nur in der Verwaltung, weil die Einladung aus dem eigenen Postfach geht ([S-16](03-ENTSCHEIDUNGEN.md)). Löschen und Archivieren wirken sofort für alle Empfänger; endgültig gelöscht wird erst 30 Tage nach dem Löschen. Solange `MCP_CLIENT_ID` leer ist, antwortet der Endpunkt mit 404.

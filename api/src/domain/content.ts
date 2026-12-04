@@ -2,8 +2,37 @@
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
-/** Ten minutes: long enough to read and reload, short enough that a copied link is useless. */
-export const TICKET_LIFETIME_MS = 10 * 60 * 1000;
+/** A ticket must be redeemed for the first time within one minute after it was issued (S-30). */
+export const TICKET_REDEEM_WINDOW_MS = 60 * 1000;
+
+/**
+ * After the first delivery the ticket stays usable for this long, because browsers load PDFs with
+ * several range requests and some ask twice. After that it counts as unknown.
+ */
+export const TICKET_GRACE_MS = 20 * 1000;
+
+/**
+ * fresh: never used and still within its redeem window, the next delivery marks it as used.
+ * grace: used before, within the grace period after the first delivery. dead: nothing is delivered.
+ */
+export type TicketState = 'fresh' | 'grace' | 'dead';
+
+export function ticketState(ticket: { expiresAt: string; firstUsedAt: string | null }, now: Date): TicketState {
+  if (ticket.firstUsedAt === null) return now.getTime() < new Date(ticket.expiresAt).getTime() ? 'fresh' : 'dead';
+  const firstUsed = new Date(ticket.firstUsedAt).getTime();
+  // NaN (a damaged record) compares false and ends as dead.
+  return now.getTime() < firstUsed + TICKET_GRACE_MS ? 'grace' : 'dead';
+}
+
+/**
+ * True for a top-level navigation, i.e. the ticket URL typed or pasted into the address bar or opened
+ * as a link (Sec-Fetch-Dest: document). The content host only delivers into a frame of the portal.
+ * The browser sets the header and page scripts cannot change it; browsers that do not send it and
+ * every other destination (iframe, embed, object, empty ...) pass on to the ticket check.
+ */
+export function isDirectNavigation(secFetchDest: string | null | undefined): boolean {
+  return (secFetchDest ?? '').trim().toLowerCase() === 'document';
+}
 
 const ALLOWED_TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8',
@@ -81,27 +110,58 @@ export function contentHeaders(contentType: string, portalOrigin: string): Recor
   return { ...common, 'Content-Security-Policy': csp };
 }
 
+const NOTICE_HEADERS: Record<string, string> = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+};
+
+const NOTICE_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+
+export interface NoticePage {
+  headers: Record<string, string>;
+  body: string;
+}
+
 /**
- * Page for an unknown or expired ticket, e.g. after a reload more than ten minutes later: artifacts
- * open in their own window, so the person needs a way back to the portal. Bilingual, no script.
+ * Bilingual page without script that leads back to the portal. It can appear inside the frame of
+ * the portal (frame-ancestors), so the link opens in a new tab instead of loading the portal into its
+ * own frame.
  */
-export function expiredPage(portalOrigin: string): { headers: Record<string, string>; body: string } {
+function noticePage(portalOrigin: string, german: string, english: string): NoticePage {
   const link = portalOrigin === '' ? '/' : `${portalOrigin}/`;
+  const ancestors = portalOrigin === '' ? "'none'" : portalOrigin;
   const body = `<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>SQUER Share</title>
 <style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#2c3747}
 main{max-width:28rem;padding:2rem;text-align:center}a{color:#0b7fb3;font-weight:600}p{line-height:1.5}</style></head>
-<body><main><p>Dieser Link ist abgelaufen oder nicht mehr gültig. Bitte öffne den Inhalt erneut über das Portal.</p>
-<p lang="en">This link has expired or is no longer valid. Please open the content again from the portal.</p>
-<p><a href="${link}">SQUER Share</a></p></main></body></html>`;
+<body><main><p>${german}</p>
+<p lang="en">${english}</p>
+<p><a href="${link}" target="_blank" rel="noopener noreferrer">SQUER Share</a></p></main></body></html>`;
   return {
-    headers: {
-      'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-    },
+    headers: { ...NOTICE_HEADERS, 'Content-Security-Policy': `${NOTICE_CSP}; frame-ancestors ${ancestors}` },
     body,
   };
+}
+
+/**
+ * Page for a ticket that is unknown, was not redeemed in time or is used up, e.g. after a reload of
+ * the frame: the person needs a way back to the portal.
+ */
+export function expiredPage(portalOrigin: string): NoticePage {
+  return noticePage(
+    portalOrigin,
+    'Dieser Link ist abgelaufen oder nicht mehr gültig. Bitte öffne den Inhalt erneut über das Portal.',
+    'This link has expired or is no longer valid. Please open the content again from the portal.',
+  );
+}
+
+/** Page for a ticket URL opened directly in the address bar; nothing is delivered there (S-30). */
+export function portalOnlyPage(portalOrigin: string): NoticePage {
+  return noticePage(
+    portalOrigin,
+    'Dieser Inhalt lässt sich nicht direkt aufrufen. Bitte öffne das Artefakt über das Portal.',
+    'This content cannot be opened directly. Please open the artifact from the portal.',
+  );
 }

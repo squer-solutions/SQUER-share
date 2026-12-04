@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { contentHeaders, contentTypeFor, safeFileName } from '../src/domain/content.js';
+import {
+  contentHeaders, contentTypeFor, expiredPage, isDirectNavigation, portalOnlyPage, safeFileName, ticketState,
+} from '../src/domain/content.js';
 import { activeGrantFor, grantStatus, isValidEmail, normalizeEmail } from '../src/domain/grants.js';
 import { rolesFor } from '../src/domain/roles.js';
 import { pickVariant } from '../src/domain/variants.js';
@@ -91,5 +93,55 @@ describe('variant choice', () => {
     expect(pickVariant(['de-mobile', 'de-desktop'], 'en', 'mobile')).toBe('de-mobile');
     expect(pickVariant(['de-desktop'], 'en', 'mobile')).toBe('de-desktop');
     expect(pickVariant([], 'de', 'desktop')).toBeUndefined();
+  });
+});
+
+describe('content tickets', () => {
+  const issued = { expiresAt: '2026-12-01T10:01:00.000Z', firstUsedAt: null };
+  const at = (iso: string) => new Date(iso);
+
+  it('is fresh until the redeem window ends', () => {
+    expect(ticketState(issued, at('2026-12-01T10:00:00.000Z'))).toBe('fresh');
+    expect(ticketState(issued, at('2026-12-01T10:00:59.999Z'))).toBe('fresh');
+    expect(ticketState(issued, at('2026-12-01T10:01:00.000Z'))).toBe('dead');
+  });
+
+  it('counts only the grace period once used, whatever the redeem window says', () => {
+    const used = { ...issued, firstUsedAt: '2026-12-01T10:00:50.000Z' };
+    expect(ticketState(used, at('2026-12-01T10:00:50.000Z'))).toBe('grace');
+    expect(ticketState(used, at('2026-12-01T10:01:09.999Z'))).toBe('grace');
+    expect(ticketState(used, at('2026-12-01T10:01:10.000Z'))).toBe('dead');
+    const early = { ...issued, firstUsedAt: '2026-12-01T10:00:01.000Z' };
+    expect(ticketState(early, at('2026-12-01T10:00:21.000Z'))).toBe('dead');
+    expect(ticketState({ ...issued, firstUsedAt: 'broken' }, at('2026-12-01T10:00:00.000Z'))).toBe('dead');
+  });
+
+  it('treats only a top-level navigation as a direct call', () => {
+    expect(isDirectNavigation('document')).toBe(true);
+    expect(isDirectNavigation(' Document ')).toBe(true);
+    for (const value of ['iframe', 'embed', 'object', 'empty', 'frame', 'image', '', null, undefined]) {
+      expect(isDirectNavigation(value)).toBe(false);
+    }
+  });
+
+  it('answers with uncached bilingual notices that link to the portal', () => {
+    const expired = expiredPage('https://share.squer.io');
+    const direct = portalOnlyPage('https://share.squer.io');
+    for (const page of [expired, direct]) {
+      expect(page.headers['Cache-Control']).toBe('no-store');
+      expect(page.headers['Content-Security-Policy']).toContain('frame-ancestors https://share.squer.io');
+      expect(page.body).toContain('href="https://share.squer.io/"');
+      expect(page.body).not.toContain('<script');
+    }
+    expect(direct.body).toContain('über das Portal');
+    expect(direct.body).toContain('from the portal');
+    expect(direct.body).not.toBe(expired.body);
+    expect(expiredPage('').headers['Content-Security-Policy']).toContain("frame-ancestors 'none'");
+  });
+
+  it('never lets delivered files be cached', () => {
+    for (const type of ['text/html; charset=utf-8', 'application/pdf', 'image/png']) {
+      expect(contentHeaders(type, 'https://share.squer.io')['Cache-Control']).toContain('no-store');
+    }
   });
 });
