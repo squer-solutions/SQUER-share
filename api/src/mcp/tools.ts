@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { createArtifact, updateArtifact, variant } from '../contracts/schemas.js';
 import { ShareError } from '../domain/errors.js';
 import type { Principal } from '../domain/types.js';
+import { uploadReport } from './findingTexts.js';
 import * as admin from '../services/admin.js';
 import * as trash from '../services/trash.js';
 
@@ -145,10 +146,14 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'upload_version',
     title: 'Upload version',
-    description: 'Uploads or replaces one version (de-desktop, de-mobile, en-desktop, en-mobile) of an artifact. Recipients see the new file at their next open. Allowed: HTML, PDF, PNG, JPG, SVG, WebP; at most 8 MB here.',
+    description: 'Uploads or replaces one version (de-desktop, de-mobile, en-desktop, en-mobile) of an artifact. Recipients see the new file at their next open. Allowed: HTML, PDF, PNG, JPG, SVG, WebP; at most 8 MB here. The answer carries "report", the inspection of the file (verdict ok, note or warning, with findings): always tell the person its verdict and every finding. The report informs only; the file is stored in any case.',
     input: uploadInput,
     readOnly: false,
-    run: (deps, principal, input) => admin.uploadFile(deps, principal, input.artifactId, input.variant, input.fileName, fileBytes(input)),
+    run: async (deps, principal, input) => {
+      const artifact = await admin.uploadFile(deps, principal, input.artifactId, input.variant, input.fileName, fileBytes(input));
+      const inspection = artifact.variants.find((item) => item.key === input.variant)?.inspection;
+      return { ...artifact, report: inspection ? uploadReport(inspection) : undefined };
+    },
   }),
   tool({
     name: 'remove_version',

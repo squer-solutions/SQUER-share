@@ -1,6 +1,7 @@
 import { odata, TableClient, type TableEntityResult } from '@azure/data-tables';
 import { DefaultAzureCredential, type TokenCredential } from '@azure/identity';
 import { BlobServiceClient, type ContainerClient } from '@azure/storage-blob';
+import { inspectionFromRecord } from '../domain/inspection.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ArtifactMember, ArtifactVariant, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
@@ -10,7 +11,8 @@ import { parseVariant, type VariantKey } from '../domain/variants.js';
  * Azure Table Storage for records and Blob Storage for files, both with the managed identity
  * (no account keys). Small volumes: grants and artifacts each live in one partition.
  * Table Storage cannot store null, so optional values are written as empty strings; the variants
- * of an artifact are one JSON column (at most four entries).
+ * of an artifact are one JSON column (at most four entries, each with its inspection report, whose
+ * size domain/inspection.ts bounds far below the 32 000 characters a column holds).
  */
 
 type Entity = Record<string, unknown>;
@@ -41,7 +43,7 @@ function toVariant(value: unknown): ArtifactVariant | undefined {
   const item = value as Record<string, unknown>;
   const key = parseVariant(typeof item.key === 'string' ? item.key : '');
   if (!key) return undefined;
-  return {
+  const variant: ArtifactVariant = {
     key,
     fileName: text(item, 'fileName'),
     contentType: text(item, 'contentType'),
@@ -49,6 +51,9 @@ function toVariant(value: unknown): ArtifactVariant | undefined {
     uploadedAt: text(item, 'uploadedAt'),
     uploadedBy: text(item, 'uploadedBy'),
   };
+  // Records written before the check at upload existed carry no report: not inspected.
+  const inspection = inspectionFromRecord(item.inspection);
+  return inspection ? { ...variant, inspection } : variant;
 }
 
 function toVariants(json: string): ArtifactVariant[] {
