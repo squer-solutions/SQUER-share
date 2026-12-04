@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { FINDING_CODES } from '../../api/src/domain/findings.js';
 import { share as de } from '../src/i18n/de/share.js';
 import { share as en } from '../src/i18n/en/share.js';
+import { isTextKey, translate, type TextKey } from '../src/i18n/index.js';
 import { bodyToHtml, draftInvitation, draftMemberMail, draftMultiInvitation, expiryFrom } from '../src/lib/invitation.js';
 import { loginUrl, returnPath } from '../src/lib/login.js';
+import { findingText, verdictLabel, worstVerdict } from '../src/pages/InspectionReport.js';
 import { parseRoute, previewPath, viewerPath } from '../src/lib/routes.js';
+import type { FindingLevel, Inspection } from '../src/lib/types.js';
 import { detectDevice, languagesOf, localized, variantFromFileName } from '../src/lib/variants.js';
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -153,5 +157,42 @@ describe('Claude export', () => {
   it('offers the languages that exist', () => {
     expect(languagesOf(['en-mobile', 'de-desktop'])).toEqual(['de', 'en']);
     expect(languagesOf(['en-mobile'])).toEqual(['en']);
+  });
+});
+
+describe('inspection report', () => {
+  const t = (key: TextKey, values?: Record<string, string | number>) => translate('de', key, values);
+
+  it('has a German and an English text for every code of the API', () => {
+    for (const code of FINDING_CODES) {
+      expect(isTextKey(`finding_${code}`), code).toBe(true);
+      expect(findingText(t, { level: 'note', code })).not.toContain(code);
+    }
+    expect(Object.keys(de).filter((key) => key.startsWith('finding_')).sort())
+      .toEqual(['finding_unknown', ...FINDING_CODES.map((code) => `finding_${code}`)].sort());
+  });
+
+  it('shows a code it does not know instead of failing', () => {
+    expect(findingText(t, { level: 'warning', code: 'later_code' })).toBe('Befund „later_code“');
+    expect(isTextKey('toString')).toBe(false);
+  });
+
+  it('labels a report by its counts', () => {
+    const report = (levels: FindingLevel[]): Inspection => ({
+      checkedAt: '2026-12-05T10:00:00.000Z',
+      verdict: worstVerdict(levels) ?? 'ok',
+      findings: levels.map((level, index) => ({ level, code: `c${index}` })),
+    });
+    expect(verdictLabel(t, report(['ok']))).toBe('Keine Auffälligkeiten');
+    expect(verdictLabel(t, report(['note']))).toBe('1 Hinweis');
+    expect(verdictLabel(t, report(['note', 'warning', 'note']))).toBe('1 Warnung, 2 Hinweise');
+    expect(verdictLabel(t, report(['warning', 'warning']))).toBe('2 Warnungen');
+  });
+
+  it('takes the worst verdict and ignores files that were not inspected', () => {
+    expect(worstVerdict([])).toBeUndefined();
+    expect(worstVerdict([undefined])).toBeUndefined();
+    expect(worstVerdict(['ok', undefined, 'note'])).toBe('note');
+    expect(worstVerdict(['warning', 'ok'])).toBe('warning');
   });
 });

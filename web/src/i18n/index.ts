@@ -17,6 +17,11 @@ export function initialLanguage(): Language {
   return navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
 }
 
+/** True for a key that has a text; for keys built from data of the API, e.g. finding_<code>. */
+export function isTextKey(key: string): key is TextKey {
+  return Object.hasOwn(de, key);
+}
+
 export function translate(language: Language, key: TextKey, values: Record<string, string | number> = {}): string {
   return TEXTS[language][key].replace(/\{(\w+)\}/g, (match, name: string) =>
     name in values ? String(values[name]) : match);

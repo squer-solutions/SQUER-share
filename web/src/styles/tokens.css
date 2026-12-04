@@ -51,6 +51,8 @@
   --warn-bg: rgb(255, 240, 248);
   --crit: var(--destructive-700);
   --crit-bg: rgb(255, 223, 221);
+  --note: rgb(122, 86, 0);
+  --note-bg: rgb(255, 242, 204);
   --logo-word: #f1f5fa;
   --hdr-bg: var(--squer-navy);
   --hdr-fg: #f1f5fa;
@@ -80,6 +82,8 @@
     --warn-bg: rgba(255, 107, 182, 0.16);
     --crit: var(--destructive-300);
     --crit-bg: rgba(229, 70, 62, 0.18);
+    --note: rgb(255, 214, 102);
+    --note-bg: rgba(255, 200, 60, 0.16);
     --hdr-bg: rgb(37, 48, 65);
     --hdr-line: rgba(255, 255, 255, 0.14);
     color-scheme: dark;
