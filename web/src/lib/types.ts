@@ -13,6 +13,16 @@ export interface GuestArtifact {
   variants: VariantKey[];
   updatedAt: string;
   expiresAt: string | null;
+  /** The own grant ends within seven days. */
+  expiresSoon: boolean;
+  /** Who shared it with this address. */
+  sharedBy: string;
+  /** Last own opening; null when never. */
+  lastOpenedAt: string | null;
+  /** Latest upload among the versions. */
+  contentUpdatedAt: string;
+  /** new: never opened; updated: a version was uploaded after the last own opening. */
+  mark: 'new' | 'updated' | null;
 }
 
 export interface OpenedArtifact {

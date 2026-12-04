@@ -20,6 +20,8 @@ export type DemoRole = 'anonymous' | 'guest' | 'employee' | 'admin';
 export const DEMO_ADMIN: Principal = { id: 'demo-admin', provider: 'aad', email: 'demo.admin@squer.io', roles: ['share_admin', 'employee'] };
 export const DEMO_EMPLOYEE: Principal = { id: 'demo-employee', provider: 'aad', email: 'demo.mitarbeiterin@squer.io', roles: ['employee'] };
 export const DEMO_GUEST: Principal = { id: 'demo-guest', provider: 'externalid', email: 'maria.huber@example.com', roles: ['guest'] };
+/** An external address nothing is shared with: shows the empty list. */
+export const DEMO_GUEST_EMPTY = 'neu.kontakt@example.com';
 const OTHER_ADMIN: Principal = { ...DEMO_ADMIN, id: 'demo-colleague', email: 'demo.kollegin@squer.io', roles: ['employee'] };
 
 const CONTENT_BASE = 'demo-content:';
@@ -34,6 +36,10 @@ const deps = { store, directory: new MemoryDirectory(), clock, ids, contentBaseU
 let role: DemoRole = 'anonymous';
 export function setRole(next: DemoRole): void { role = next; }
 export function getRole(): DemoRole { return role; }
+
+// The external person of the demo; the sign-in page of the demo sets the address that was typed.
+let guestEmail = DEMO_GUEST.email;
+export function setGuestEmail(email: string): void { guestEmail = email; }
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString();
@@ -80,6 +86,8 @@ async function seed(): Promise<void> {
   await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'en-desktop', 'architecture.svg', encode(diagramSvgEn));
   const g5 = await admin.grantAccess(deps, DEMO_ADMIN, diagram.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(7) });
   await admin.recordInvitation(deps, DEMO_ADMIN, diagram.id, g5.id);
+  // Opened after the upload: no mark in the list of the external person, only "expires soon".
+  await store.addView({ id: ids.id(), artifactId: diagram.id, grantId: g5.id, variant: 'de-desktop', email: DEMO_GUEST.email, at: new Date().toISOString() });
 
   const old = await admin.createArtifact(deps, DEMO_ADMIN, { title: 'Pitch 2025 (alte Fassung)', description: '' });
   await admin.uploadFile(deps, DEMO_ADMIN, old.id, 'de-desktop', 'pitch-2025.html', encode(offerHtml));
@@ -115,7 +123,7 @@ async function resolveContent(url: string): Promise<string> {
 }
 
 function principal(): Principal | null {
-  if (role === 'guest') return DEMO_GUEST;
+  if (role === 'guest') return { ...DEMO_GUEST, id: `demo-guest-${guestEmail}`, email: guestEmail };
   if (role === 'admin') return DEMO_ADMIN;
   if (role === 'employee') return DEMO_EMPLOYEE;
   return null;

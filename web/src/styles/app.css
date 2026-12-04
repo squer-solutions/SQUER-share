@@ -160,3 +160,24 @@ iframe.viewer { flex: 1; min-width: 0; height: auto; min-height: 320px; border: 
 .field .seg { justify-self: start; }
 .checklist { display: grid; gap: 4px; max-height: 240px; overflow: auto; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--r); }
 .checklist input, .row input[type="checkbox"] { min-height: 0; }
+
+/* Sign-in by address, "no access" and the cards of externals (S-60 to S-62) */
+.login-form { display: grid; gap: var(--space-3); }
+.login-form input { min-height: 40px; font-size: 16px; }
+.login-form .btn { justify-self: start; }
+.signed-in { overflow-wrap: anywhere; }
+.signed-in strong { font-weight: var(--fw-medium); }
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-1) var(--space-2); }
+.card-head h2 { min-width: 0; overflow-wrap: anywhere; }
+.card.marked { border-top-color: var(--primary-700); }
+.tag.new { background: var(--primary-700); color: #fff; box-shadow: none; }
+.card-meta { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.card .actions { margin-top: var(--space-2); }
+.card .actions .btn { margin-top: 0; }
+.topbar .sign-out { white-space: nowrap; }
+@media (max-width: 640px) {
+  .login { padding: var(--space-6) var(--space-4); }
+  main.narrow { padding-top: var(--space-6); }
+  .login-form .btn, .login .actions .btn, .card .actions .btn, .empty .actions .btn { width: 100%; justify-self: stretch; min-height: 40px; }
+  .card .actions, .login .actions, .empty .actions { display: grid; }
+}

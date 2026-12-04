@@ -49,7 +49,7 @@ function Header({ me, i18n, route }: { me: Me | null; i18n: I18n; route: Route }
             {roleLabel(me) && <span className="who-role">{i18n.t(roleLabel(me) ?? 'roleGuest')}</span>}
           </span>
         )}
-        {me && <a href="/.auth/logout?post_logout_redirect_uri=/">{i18n.t('signOut')}</a>}
+        {me && <a className="sign-out" href="/.auth/logout?post_logout_redirect_uri=/">{i18n.t('signOut')}</a>}
       </div>
     </header>
   );
@@ -69,11 +69,11 @@ function Page({ me, route }: { me: Me; route: Route }) {
 
   // One link and one viewer for everybody (S-30); the API decides by grant or by right.
   if (route.page === 'viewer' && (internal || guest)) {
-    return <Viewer key={route.id} id={route.id} internal={internal} initialLanguage={route.language} />;
+    return <Viewer key={route.id} id={route.id} internal={internal} initialLanguage={route.language} email={me.email} />;
   }
   if (internal) {
     if (route.page === 'adminPreview') {
-      return <Viewer key={`${route.id}/${route.variant}`} id={route.id} internal
+      return <Viewer key={`${route.id}/${route.variant}`} id={route.id} internal email={me.email}
         initialLanguage={languageOf(route.variant)} initialDevice={deviceOf(route.variant)} />;
     }
     if (route.page === 'adminArtifact') return <AdminArtifact id={route.id} me={me} />;
@@ -82,7 +82,7 @@ function Page({ me, route }: { me: Me; route: Route }) {
     if (route.page === 'trash') return <Trash />;
     return <AdminList admin={isAdmin(me)} />;
   }
-  if (guest) return <GuestList />;
+  if (guest) return <GuestList email={me.email} />;
   return <NoAccess />;
 }
 

@@ -20,8 +20,6 @@ export const share = {
   loginEyebrow: 'Von SQUER für Sie freigegeben',
   loginTitle: 'Inhalte von SQUER',
   loginText: 'Melden Sie sich mit der E-Mail-Adresse an, an die SQUER Ihnen Inhalte freigegeben hat. Sie erhalten einen Einmalcode per Mail; ein Passwort brauchen Sie nicht.',
-  loginGuest: 'Mit E-Mail anmelden',
-  loginInternal: 'Anmeldung für SQUER-Mitarbeitende',
 
   guestEyebrow: 'Ihre Inhalte',
   guestTitle: 'Für Sie freigegeben',
@@ -228,13 +226,33 @@ export const share = {
   viewerFullscreen: 'Vollbild',
   viewerDeniedTitle: 'Kein Zugriff',
   viewerDeniedText: 'Mit dem angemeldeten Konto lässt sich unter diesem Link nichts öffnen. Möglicherweise gilt die Freigabe für eine andere E-Mail-Adresse, ist abgelaufen oder wurde zurückgenommen.',
-  viewerDeniedHint: 'Bitte wenden Sie sich an die Person, die Ihnen den Link geschickt hat.',
   viewerNoFile: 'Für dieses Artefakt ist noch keine Datei hochgeladen.',
   viewerFailed: 'Der Inhalt konnte nicht geladen werden.',
   viewerRetry: 'Erneut versuchen',
   detailCopyLink: 'Link kopieren',
   detailLinkCopied: 'Link kopiert: {link} – er gilt dauerhaft und verlangt immer die Anmeldung.',
   detailLinkManual: 'Link zum Kopieren: {link}',
+
+  // Sign-in that picks the way itself, "no access" with a next step, list of externals (S-60 to S-62)
+  loginEmailLabel: 'E-Mail-Adresse',
+  loginContinue: 'Weiter',
+  loginEmailInvalid: 'Bitte geben Sie eine gültige E-Mail-Adresse ein.',
+  loginNextStep: 'Wir leiten Sie anhand der Adresse zur passenden Anmeldung weiter. Dort geben Sie die Adresse noch einmal ein.',
+  loginStaffQuestion: 'Sie sind SQUER-Mitarbeiter*in?',
+  loginStaffLink: 'Direkt mit SQUER-Konto anmelden',
+  youAreSignedInAs: 'Sie sind angemeldet als',
+  deniedRequest: 'Zugriff anfragen',
+  deniedSwitch: 'Mit anderer Adresse anmelden',
+  deniedRequestHint: '„Zugriff anfragen“ öffnet eine vorbereitete Mail in Ihrem Mailprogramm. Bitte senden Sie sie an die Person, die Ihnen den Link geschickt hat.',
+  deniedMailSubject: 'Bitte um Zugriff auf einen Inhalt in SQUER Share',
+  deniedMailBody: 'Hallo,\n\nich kann diesen Link in SQUER Share nicht öffnen:\n{link}\n\nIch bin mit der Adresse {email} angemeldet. Bitte geben Sie den Inhalt für diese Adresse frei oder sagen Sie mir, mit welcher Adresse ich mich anmelden soll.\n\nVielen Dank',
+  guestSharedBy: 'freigegeben von {email}',
+  guestExpiresSoon: 'läuft bald ab · verfügbar bis {date}',
+  guestMarkNew: 'Neu',
+  guestMarkUpdated: 'Aktualisiert am {date}',
+  guestEmptyTitle: 'Derzeit nichts freigegeben',
+  guestEmptyHint: 'Hat SQUER Ihnen einen Link an eine andere Adresse geschickt? Dann melden Sie sich mit dieser Adresse an.',
+  guestOtherAddress: 'Andere Adresse verwenden',
 } as const;
 
 export type ShareTexts = { [K in keyof typeof share]: string };
