@@ -9,13 +9,17 @@ SQUER Share zeigt jede Datei **als eigene Seite im ganzen Browserfenster**, nich
 
 Deine Aufgabe: aus dem Artefakt im Gespräch die Dateien für das Portal erstellen, prüfen und übergeben.
 
-## 1. Klären, nur was fehlt
+## 1. Vorher fragen
 
-- **Welches Artefakt?** Standard: das zuletzt erstellte oder genannte.
-- **Sprachen:** Standard Deutsch und Englisch. Nur eine, wenn die Person das sagt.
-- **Ansichten:** Standard Desktop und Handy. Nur eine, wenn die Person das sagt (z. B. ein PDF-Angebot nur Desktop).
+Bevor du etwas erstellst, frage die Person **in einer Nachricht** (bzw. mit einer Auswahl, wenn das Werkzeug dafür verfügbar ist):
 
-Frage nicht nach, was sich aus dem Gespräch ergibt. Ändere keine Inhalte, Aussagen, Zahlen oder Namen; füge nichts hinzu, was nicht im Artefakt stand. Fällt dir etwas auf, das nicht für Externe bestimmt wirkt (interne Notizen, Preise eines anderen Kunden, Namen), weise darauf hin, bevor du exportierst.
+1. **Welches Artefakt?** Vorschlag: das zuletzt erstellte oder genannte.
+2. **Welche Sprachen?** Deutsch und Englisch (Vorschlag) · nur Deutsch · nur Englisch.
+3. **Welche Ansichten?** Desktop und Handy (Vorschlag) · nur Desktop · nur Handy.
+
+Hat die Person das schon im Gespräch eindeutig gesagt, bestätige es nur kurz („Ich exportiere … auf Deutsch und Englisch, Desktop und Handy.“) und lege los. Ändere keine Inhalte, Aussagen, Zahlen oder Namen; füge nichts hinzu, was nicht im Artefakt stand. Fällt dir etwas auf, das nicht für Externe bestimmt wirkt (interne Notizen, Preise eines anderen Kunden, Namen), weise darauf hin, bevor du exportierst.
+
+Den Empfängern stellt das Portal die Fragen nicht: Sie wählen beim Öffnen nur die Sprache (wenn es beide gibt); Desktop oder Handy ergibt sich aus ihrem Bildschirm.
 
 ## 2. Vier Dateien, ein Design
 
@@ -29,7 +33,17 @@ Je Kombination eine **eigenständige Datei**: `<kurzname>.de-desktop.html`, `<ku
 
 **Handy** (für 360–430 px Breite, Bezug 390 × 844): eine Spalte; Tabellen werden zu Karten oder sind einzeln waagrecht scrollbar; Schrift mindestens 16 px; Tippflächen mindestens 44 px; nichts, was nur mit Hover funktioniert; keine festen Breiten über 430 px; kein waagrechtes Scrollen der Seite. Diagramme so umbauen, dass sie auf 390 px lesbar sind (weniger Beschriftung, hochkant).
 
-## 3. Technische Regeln des Portals
+## 3. Was geht, was nicht
+
+**Geht, und soll erhalten bleiben:**
+- Jedes Layout und Design: eigene Farben, Schriften (Google Fonts oder eingebettet), Raster, Vollbild-Abschnitte, Hintergrundbilder und -videos.
+- **Bewegung:** CSS-Animationen und Übergänge, Scroll-Effekte, SVG-Animationen, Canvas und WebGL (z. B. three.js), Animations-Bibliotheken von den erlaubten CDNs (z. B. GSAP). Respektiere `prefers-reduced-motion`.
+- **Interaktion:** Tabs, Akkordeons, Filter, Schieberegler, Rechner, Umschalter, Diagramme mit Hover und Klick (Chart.js, Recharts, D3, Mermaid), Formulare, die nur auf der Seite rechnen.
+- Video und Audio als `data:`-URI oder von einer `https:`-Adresse.
+
+**Bewusst nicht (das Portal sperrt es technisch):** Nichts, was ein Empfänger tut, wird gespeichert oder gesendet. Eingaben, Filter und Zustände gelten nur, solange die Seite offen ist, und sind nach dem Neuladen zurückgesetzt. Kein Empfänger kann Daten ändern. Deshalb auch nicht möglich: Daten nachladen, Formulare absenden, Kommentare, Umfragen, Logins, eingebettete fremde Seiten (`<iframe>` z. B. von YouTube oder Google Maps; stattdessen Vorschaubild mit Link `target="_blank"`).
+
+## 3a. Technische Regeln des Portals
 
 Das Portal liefert HTML in einer Sandbox mit eigener, leerer Herkunft aus. Was dagegen verstößt, funktioniert dort **nicht**, auch wenn es in Claude ging:
 
