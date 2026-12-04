@@ -1,6 +1,6 @@
 # Betrieb
 
-> **Status:** Gültig · Stand 04.12.2026 · Einrichtung, Einstellungen, Auslieferung und Abnahme. Nichts davon ist ausgeführt.
+> **Status:** Gültig · Stand 04.12.2026 · Einrichtung, Einstellungen, Auslieferung und Abnahme. Schritte 1–9 ausgeführt (§2a); Domain, erste Auslieferung, Abnahme und Claude offen.
 
 ## 1. Grundsatz
 
@@ -24,6 +24,26 @@ Jeder Schritt in §2, der etwas anlegt oder Rechte, Identitäten oder Secrets ä
 | 11 | Erste Auslieferung | Merge nach `main` → CI → CD | Merge-Ja |
 | 12 | Abnahme | §6 | – |
 | 13 | Skill und Connector in Claude bereitstellen | §7 | ja |
+
+## 2a. Stand der Einrichtung
+
+Ausgeführt am 04.12.2026. Alle Werte sind Konfiguration, keine Secrets.
+
+| Was | Wert |
+|---|---|
+| Ressourcengruppe | `SQUER_SHARE` (westeurope) |
+| Static Web App | `swa-share`, Standard-Hostname `lively-bush-08adf1903.6.azurestaticapps.net` |
+| Function App (Content-Host, Connector) | `func-share-5jjzkra7`, `https://func-share-5jjzkra7.azurewebsites.net` |
+| Key Vault | `kv-share-5jjzkra7tst3c`; Secrets `aad-client-secret`, `externalid-client-secret`, gültig bis 04.12.2027 |
+| Speicherkonto | `stshare5jjzkra7tst3c` |
+| External-ID-Mandant | `squershare.onmicrosoft.com`, ID `41b6d819-cc76-4455-8636-b48c1289f59a`; Benutzerflow „SQUER Share – E-Mail mit Einmalcode“ |
+| App „SQUER Share“ (External ID) | Client-ID `1e48aba7-2231-4f0f-9968-05bdabf876c7` |
+| App „SQUER Share“ (SQUER-Mandant) | Client-ID `3786ac25-6395-4a12-9917-640e803a656f`; `Share.Admin`: Johannes |
+| App „SQUER Share MCP“ (SQUER-Mandant) | Client-ID `cd824dbc-00bc-42e3-a26b-e7f7c5ad289d`, App-ID-URI `api://cd824dbc-00bc-42e3-a26b-e7f7c5ad289d`; `Share.Admin`: Johannes |
+| Identität der CD | `id-share-cd`, Client-ID `484d7db9-aebc-4fd9-9677-4d889c2ba867`; Subject `repo:squer-solutions/SQUER-share:environment:production` |
+| GitHub | Environment `production` (nur `main`), Variablen aus §4 gesetzt |
+
+Johannes hat zusätzlich die Rolle Key Vault Secrets Officer auf dem Key Vault, um die Secrets zu erneuern. Offen: Branding des Anmeldedialogs (S-11), Domain (§8), Abnahme (§6), Claude (§7).
 
 ## 3. Einstellungen der Function App
 
