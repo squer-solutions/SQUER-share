@@ -35,3 +35,17 @@ test('blocks the content route and protects admin and guest routes', () => {
   // The content block must come before any broader /api rule.
   assert.ok(routes.indexOf(find('/api/content/*')) < routes.indexOf(find('/api/manage/*')));
 });
+
+test('one link for everybody: /a/<id> is an open shell, the role decides the API route (S-30)', () => {
+  const config = JSON.parse(render(template, env));
+  // No route rule covers /a/...: the page loads for externals and internal people and carries no data.
+  assert.ok(!config.routes.some((item) => item.route === '/a' || item.route.startsWith('/a/')));
+  assert.equal(config.navigationFallback.rewrite, '/index.html');
+  assert.ok(!config.navigationFallback.exclude.some((pattern) => pattern.startsWith('/a/')));
+  // Opening stays bound to the sign-in: guests only below /api/me, internal people only below /api/manage.
+  const roles = (route) => config.routes.find((item) => item.route === route).allowedRoles;
+  assert.deepEqual(roles('/api/me/*'), ['guest']);
+  assert.deepEqual(roles('/api/manage/*'), ['share_admin', 'employee']);
+  // The viewer frames the content host and nothing else but the Microsoft sign-in.
+  assert.match(config.globalHeaders['Content-Security-Policy'], /frame-src https:\/\/func-share\.azurewebsites\.net https:\/\/login\.microsoftonline\.com;/);
+});

@@ -32,8 +32,6 @@ export const share = {
   openIn_de: 'Auf Deutsch öffnen',
   openIn_en: 'Open in English',
   opening: 'Wird geöffnet …',
-  guestShowAll: 'Alle Inhalte anzeigen',
-  notAvailable: 'Dieser Inhalt ist nicht oder nicht mehr verfügbar.',
 
   noAccess: 'Mit diesem Konto ist hier kein Zugriff möglich.',
 
@@ -62,7 +60,7 @@ export const share = {
   detailTexts: 'Titel und Beschreibung',
   detailTextsHint: 'Externe sehen den englischen Text, wenn ihre Oberfläche auf Englisch steht; sonst den deutschen.',
   detailVariants: 'Fassungen',
-  detailVariantsHint: 'Bis zu vier Fassungen. Externe wählen beim Öffnen die Sprache, wenn es beide gibt; Desktop oder Handy ergibt sich aus ihrem Bildschirm. Fehlt die passende Ansicht, wird die andere derselben Sprache gezeigt. Jede Fassung öffnet sich im eigenen Fenster, ganzseitig, genau wie in Claude erstellt.',
+  detailVariantsHint: 'Bis zu vier Fassungen. Externe wählen beim Öffnen die Sprache, wenn es beide gibt; Desktop oder Handy ergibt sich aus ihrem Bildschirm. Fehlt die passende Ansicht, wird die andere derselben Sprache gezeigt. Jede Fassung erscheint im Betrachter des Portals, nahezu bildschirmfüllend und genau wie in Claude erstellt.',
   detailExport: 'Export aus Claude hochladen',
   detailExportHint: 'Dateien aus dem Skill „squer-share-export“ (z. B. pitch.de-desktop.html, pitch.en-mobile.html) auf einmal auswählen; die Fassung ergibt sich aus dem Dateinamen.',
   detailExportDone: '{count} Fassung(en) hochgeladen: {variants}.',
@@ -219,6 +217,24 @@ export const share = {
   inviteManyBodyTemplate:
     'Guten Tag,\n\nich habe Ihnen Folgendes freigegeben:\n{items}\n\nMelden Sie sich mit dieser E-Mail-Adresse ({email}) an; Sie erhalten dabei einen Einmalcode per Mail. Ein Konto oder Passwort brauchen Sie nicht.{expiry}\n\nViele Grüße\n{sender}',
   intMemberTag: 'Mitglied: {access}',
+
+  // Viewer: one link and one viewer for everybody (S-30)
+  viewerBack: 'Zurück zur Übersicht',
+  viewerLanguage: 'Sprache',
+  viewerLang_de: 'DE',
+  viewerLang_en: 'EN',
+  viewerDevice: 'Ansicht',
+  viewerManage: 'Verwalten',
+  viewerFullscreen: 'Vollbild',
+  viewerDeniedTitle: 'Kein Zugriff',
+  viewerDeniedText: 'Mit dem angemeldeten Konto lässt sich unter diesem Link nichts öffnen. Möglicherweise gilt die Freigabe für eine andere E-Mail-Adresse, ist abgelaufen oder wurde zurückgenommen.',
+  viewerDeniedHint: 'Bitte wenden Sie sich an die Person, die Ihnen den Link geschickt hat.',
+  viewerNoFile: 'Für dieses Artefakt ist noch keine Datei hochgeladen.',
+  viewerFailed: 'Der Inhalt konnte nicht geladen werden.',
+  viewerRetry: 'Erneut versuchen',
+  detailCopyLink: 'Link kopieren',
+  detailLinkCopied: 'Link kopiert: {link} – er gilt dauerhaft und verlangt immer die Anmeldung.',
+  detailLinkManual: 'Link zum Kopieren: {link}',
 } as const;
 
 export type ShareTexts = { [K in keyof typeof share]: string };

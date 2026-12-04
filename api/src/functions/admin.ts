@@ -1,5 +1,5 @@
 import { app, type HttpRequest } from '@azure/functions';
-import { changeGrant, changeOwner, createArtifact, createGrant, id, listFilter, member, updateArtifact, variant } from '../contracts/schemas.js';
+import { changeGrant, changeOwner, createArtifact, createGrant, id, listFilter, member, openRequest, updateArtifact, variant } from '../contracts/schemas.js';
 import { MAX_FILE_BYTES } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { deps } from '../platform/deps.js';
@@ -8,6 +8,7 @@ import * as admin from '../services/admin.js';
 import * as members from '../services/members.js';
 import { externalOverview, internalOverview } from '../services/overview.js';
 import * as trash from '../services/trash.js';
+import { openForInternal } from '../services/viewer.js';
 
 function variantParam(value: string | null | undefined) {
   const parsed = variant.safeParse(value);
@@ -81,6 +82,18 @@ app.http('adminPreview', {
     const artifactId = param(request, 'artifactId');
     const key = variantParam(request.query.get('variant'));
     return json(200, { contentUrl: await admin.previewTicket(deps(), principal, artifactId, key) });
+  }),
+});
+
+/** The viewer of the portal for internal people: the same link /a/<id> as for guests, the right decides. */
+app.http('adminOpen', {
+  methods: ['POST'],
+  route: 'manage/artifacts/{artifactId}/open',
+  authLevel: 'anonymous',
+  handler: withRole(INTERNAL, async ({ request, principal }) => {
+    const artifactId = param(request, 'artifactId');
+    const wish = await readJson(request, openRequest);
+    return json(200, await openForInternal(deps(), principal, artifactId, wish));
   }),
 });
 

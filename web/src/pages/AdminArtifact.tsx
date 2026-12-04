@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { formatDate, formatDateTime, useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
 import { expiryFrom } from '../lib/invitation.js';
-import { openInNewWindow } from '../lib/opener.js';
+import { portalUrl } from '../lib/portal.js';
 import { navigate } from '../lib/router.js';
-import { previewPath } from '../lib/routes.js';
+import { previewPath, viewerPath } from '../lib/routes.js';
 import { isAdmin, type ArtifactDetails, type GrantView, type Me, type VariantKey } from '../lib/types.js';
 import { deviceOf, languageOf, variantFromFileName } from '../lib/variants.js';
 import { ACCEPT } from './AdminList.js';
@@ -150,7 +150,18 @@ export function AdminArtifact({ id, me }: { id: string; me: Me }) {
   }
 
   function showPreview(key: VariantKey) {
-    openInNewWindow(previewPath(id, key));
+    navigate(previewPath(id, key));
+  }
+
+  /** The permanent link for everybody: externals open by their grant, internal people by their right. */
+  async function copyLink() {
+    const link = portalUrl(viewerPath(id));
+    try {
+      await navigator.clipboard.writeText(link);
+      setNotice({ text: t('detailLinkCopied', { link }), ok: true });
+    } catch {
+      setNotice({ text: t('detailLinkManual', { link }), ok: false });
+    }
   }
 
   /** Uploads the files of a Claude export at once; the version comes from each file name. */
@@ -181,6 +192,7 @@ export function AdminArtifact({ id, me }: { id: string; me: Me }) {
         <button className="btn" onClick={() => navigate('/admin')}>{t('back')}</button>
         <div><span className="eyebrow">{t('adminEyebrow')}</span><h1>{artifact.title}</h1></div>
         <span className="spacer" />
+        {!deleted && <button className="btn" onClick={() => { void copyLink(); }}>{t('detailCopyLink')}</button>}
         {access.edit && (
           <button className="btn" onClick={async () => { await adminApi.update(id, { archived: !artifact.archivedAt }); load(); }}>
             {artifact.archivedAt ? t('detailUnarchive') : t('detailArchive')}

@@ -3,10 +3,12 @@ import { parseVariantKey } from './variants.js';
 
 /** Pages of the app and how a path maps to them. */
 export type Route =
-  | { page: 'guestList'; focus?: string }
-  | { page: 'opening'; id: string; language: Language }
+  | { page: 'guestList' }
+  /** The one viewer for everybody (S-30): /a/<id>, optionally with the language of the artifact. */
+  | { page: 'viewer'; id: string; language?: Language }
   | { page: 'adminList' }
   | { page: 'adminArtifact'; id: string }
+  /** The same viewer, started with one exact version; internal people only. */
   | { page: 'adminPreview'; id: string; variant: VariantKey }
   | { page: 'externals' }
   | { page: 'internals' }
@@ -15,9 +17,9 @@ export type Route =
 
 const ID = '([0-9a-f-]{36})';
 
-/** Path of the window in which an artifact opens, full window (S-20). */
-export function openingPath(id: string, language: Language): string {
-  return `/a/${id}/oeffnen/${language}`;
+/** The permanent link of an artifact; the same for externals and internal people. */
+export function viewerPath(id: string, language?: Language): string {
+  return language ? `/a/${id}/oeffnen/${language}` : `/a/${id}`;
 }
 
 export function previewPath(id: string, variant: VariantKey): string {
@@ -25,10 +27,12 @@ export function previewPath(id: string, variant: VariantKey): string {
 }
 
 export function parseRoute(path: string): Route {
-  const opening = new RegExp(`^/a/${ID}/oeffnen/(de|en)/?$`).exec(path);
-  if (opening?.[1] && (opening[2] === 'de' || opening[2] === 'en')) return { page: 'opening', id: opening[1], language: opening[2] };
-  const focus = new RegExp(`^/a/${ID}/?$`).exec(path);
-  if (focus?.[1]) return { page: 'guestList', focus: focus[1] };
+  const withLanguage = new RegExp(`^/a/${ID}/oeffnen/(de|en)/?$`).exec(path);
+  if (withLanguage?.[1] && (withLanguage[2] === 'de' || withLanguage[2] === 'en')) {
+    return { page: 'viewer', id: withLanguage[1], language: withLanguage[2] };
+  }
+  const viewer = new RegExp(`^/a/${ID}/?$`).exec(path);
+  if (viewer?.[1]) return { page: 'viewer', id: viewer[1] };
   const preview = new RegExp(`^/admin/a/${ID}/vorschau/(de-desktop|de-mobile|en-desktop|en-mobile)/?$`).exec(path);
   const variant = parseVariantKey(preview?.[2]);
   if (preview?.[1] && variant) return { page: 'adminPreview', id: preview[1], variant };

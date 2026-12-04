@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { share as de } from '../src/i18n/de/share.js';
 import { share as en } from '../src/i18n/en/share.js';
 import { bodyToHtml, draftInvitation, draftMemberMail, draftMultiInvitation, expiryFrom } from '../src/lib/invitation.js';
-import { parseRoute } from '../src/lib/routes.js';
+import { loginUrl, returnPath } from '../src/lib/login.js';
+import { parseRoute, previewPath, viewerPath } from '../src/lib/routes.js';
 import { detectDevice, languagesOf, localized, variantFromFileName } from '../src/lib/variants.js';
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -10,8 +11,11 @@ const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 describe('router', () => {
   it('parses known paths only', () => {
     expect(parseRoute('/')).toEqual({ page: 'guestList' });
-    expect(parseRoute(`/a/${ID}`)).toEqual({ page: 'guestList', focus: ID });
-    expect(parseRoute(`/a/${ID}/oeffnen/en`)).toEqual({ page: 'opening', id: ID, language: 'en' });
+    expect(parseRoute(`/a/${ID}`)).toEqual({ page: 'viewer', id: ID });
+    expect(parseRoute(`/a/${ID}/`)).toEqual({ page: 'viewer', id: ID });
+    expect(parseRoute(`/a/${ID}/oeffnen/en`)).toEqual({ page: 'viewer', id: ID, language: 'en' });
+    expect(parseRoute(`/a/${ID}/vorschau/de-mobile`)).toEqual({ page: 'unknown' });
+    expect(parseRoute('/a/not-an-id')).toEqual({ page: 'unknown' });
     expect(parseRoute(`/a/${ID}/oeffnen/fr`)).toEqual({ page: 'unknown' });
     expect(parseRoute(`/admin/a/${ID}/vorschau/de-mobile`)).toEqual({ page: 'adminPreview', id: ID, variant: 'de-mobile' });
     expect(parseRoute(`/admin/a/${ID}/vorschau/de-tablet`)).toEqual({ page: 'unknown' });
@@ -21,6 +25,43 @@ describe('router', () => {
     expect(parseRoute('/admin/interne')).toEqual({ page: 'internals' });
     expect(parseRoute('/admin/papierkorb')).toEqual({ page: 'trash' });
     expect(parseRoute('/a/../admin')).toEqual({ page: 'unknown' });
+  });
+
+  it('builds the one link for everybody and the preview of one version', () => {
+    expect(viewerPath(ID)).toBe(`/a/${ID}`);
+    expect(parseRoute(viewerPath(ID, 'de'))).toEqual({ page: 'viewer', id: ID, language: 'de' });
+    expect(parseRoute(previewPath(ID, 'en-mobile'))).toEqual({ page: 'adminPreview', id: ID, variant: 'en-mobile' });
+  });
+});
+
+describe('sign-in target', () => {
+  const target = (url: string) => new URL(url, 'https://portal.test').searchParams.get('post_login_redirect_uri');
+
+  it('returns to the artifact link after sign-in, for externals and internal people', () => {
+    expect(loginUrl('externalid', `/a/${ID}`)).toBe(`/.auth/login/externalid?post_login_redirect_uri=${encodeURIComponent(`/a/${ID}`)}`);
+    expect(target(loginUrl('aad', `/a/${ID}`))).toBe(`/a/${ID}`);
+    expect(target(loginUrl('aad', `/a/${ID}/oeffnen/en`))).toBe(`/a/${ID}/oeffnen/en`);
+    expect(target(loginUrl('aad', `/admin/a/${ID}`))).toBe(`/admin/a/${ID}`);
+  });
+
+  it('falls back to the start page of the sign-in', () => {
+    expect(target(loginUrl('externalid', '/'))).toBe('/');
+    expect(target(loginUrl('aad', '/'))).toBe('/admin');
+    expect(target(loginUrl('aad', '/irgendwas'))).toBe('/admin');
+  });
+
+  it('accepts only paths of this app, never another host (no open redirect)', () => {
+    const hostile = [
+      'https://evil.example/', '//evil.example', '//evil.example/a/' + ID, '/\\evil.example', '\\evil.example',
+      `/a/${ID}?next=https://evil.example`, `/a/${ID}#https://evil.example`, `/a/${ID}/../../evil`, `/a/${ID}@evil.example`,
+      'javascript:alert(1)', `evil.example/a/${ID}`, ` /a/${ID}`, `/a/${ID}\n`, `/a/${ID}%2F..`, '',
+    ];
+    for (const path of hostile) {
+      expect(returnPath(path), path).toBeUndefined();
+      expect(target(loginUrl('externalid', path)), path).toBe('/');
+      expect(target(loginUrl('aad', path)), path).toBe('/admin');
+    }
+    expect(returnPath(`/a/${ID}`)).toBe(`/a/${ID}`);
   });
 });
 

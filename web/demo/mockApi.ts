@@ -9,6 +9,7 @@ import * as trash from '../../api/src/services/trash.js';
 import { fileForTicket } from '../../api/src/services/content.js';
 import { listForGuest, openArtifact } from '../../api/src/services/guest.js';
 import { externalOverview, internalOverview } from '../../api/src/services/overview.js';
+import { openForInternal } from '../../api/src/services/viewer.js';
 import { parseVariant } from '../../api/src/domain/variants.js';
 import { MemoryDirectory } from '../../api/src/store/memoryDirectory.js';
 import { MemoryStore } from '../../api/src/store/memoryStore.js';
@@ -192,6 +193,10 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       return respond(200, await admin.uploadFile(deps, me, id, variant, url.searchParams.get('name') ?? '', bytes));
     }
     if (sub === 'variants' && variant) return respond(200, await admin.removeVariant(deps, me, id, variant));
+    if (sub === 'open') {
+      const opened = await openForInternal(deps, me, id, { language: body.language === 'en' ? 'en' : 'de', device: body.device === 'mobile' ? 'mobile' : 'desktop' });
+      return respond(200, { ...opened, contentUrl: await resolveContent(opened.contentUrl) });
+    }
     if (sub === 'preview' && variant) {
       return respond(200, { contentUrl: await resolveContent(await admin.previewTicket(deps, me, id, variant)) });
     }

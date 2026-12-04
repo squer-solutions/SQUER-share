@@ -24,6 +24,8 @@ export interface OpenedArtifact {
   contentType: string;
   contentUrl: string;
   ticketExpiresAt: string;
+  /** Only for internal people (POST /api/manage/artifacts/{id}/open): their rights on the artifact. */
+  access?: Access;
 }
 
 export interface ArtifactVariant {

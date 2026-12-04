@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Logo } from './components/Logo.js';
-import { I18nContext, initialLanguage, translate, useI18n as useI18nOf, type I18n, type Language } from './i18n/index.js';
-import { adminApi, fetchMe, guestApi } from './lib/api.js';
+import { I18nContext, initialLanguage, translate, type I18n, type Language } from './i18n/index.js';
+import { fetchMe } from './lib/api.js';
 import { navigate, parseRoute, usePath, type Route } from './lib/router.js';
-import { detectDevice, deviceOf, localized } from './lib/variants.js';
+import { deviceOf, languageOf } from './lib/variants.js';
 import { isAdmin, isInternal, type Me } from './lib/types.js';
 import { AdminArtifact } from './pages/AdminArtifact.js';
 import { AdminList } from './pages/AdminList.js';
@@ -11,8 +11,8 @@ import { Externals } from './pages/Externals.js';
 import { GuestList } from './pages/GuestList.js';
 import { Internals } from './pages/Internals.js';
 import { Login, NoAccess } from './pages/Login.js';
-import { Opening, type Opened } from './pages/Opening.js';
 import { Trash } from './pages/Trash.js';
+import { Viewer } from './pages/Viewer.js';
 
 const ADMIN_NAV = [
   { path: '/admin', label: 'navArtifacts', pages: ['adminList', 'adminArtifact'] },
@@ -30,7 +30,7 @@ function roleLabel(me: Me): 'roleAdmin' | 'roleEmployee' | 'roleGuest' | undefin
 
 function Header({ me, i18n, route }: { me: Me | null; i18n: I18n; route: Route }) {
   return (
-    <header className="topbar">
+    <header className={route.page === 'viewer' || route.page === 'adminPreview' ? 'topbar viewing' : 'topbar'}>
       <div className="topbar-in">
         <span className="brand"><Logo /><span className="brand-product">{i18n.t('product')}</span></span>
         {isInternal(me) && (
@@ -55,55 +55,34 @@ function Header({ me, i18n, route }: { me: Me | null; i18n: I18n; route: Route }
   );
 }
 
-/** What the opening window loads: a guest ticket for the chosen language, or an admin preview. */
-function loader(route: Route, uiLanguage: Language): (() => Promise<Opened>) | undefined {
-  if (route.page === 'opening') {
-    return async () => {
-      const opened = await guestApi.open(route.id, route.language, detectDevice());
-      return { contentUrl: opened.contentUrl, contentType: opened.contentType, device: deviceOf(opened.variant),
-        title: localized(uiLanguage, opened.title, opened.titleEn) };
-    };
-  }
-  if (route.page === 'adminPreview') {
-    return async () => {
-      const details = await adminApi.details(route.id);
-      const file = details.artifact.variants.find((item) => item.key === route.variant);
-      const { contentUrl } = await adminApi.preview(route.id, route.variant);
-      return { contentUrl, contentType: file?.contentType ?? '', device: deviceOf(route.variant), title: details.artifact.title };
-    };
-  }
-  return undefined;
-}
-
 /**
  * The page shown depends on the provider and role. The same rules hold in the API and in the
  * routes of web/staticwebapp.config.json; this is only the presentation.
  */
 function Page({ me, route }: { me: Me; route: Route }) {
-  const { language } = useI18nOf();
   const internal = isInternal(me);
-  // parseRoute returns a new object on every render; the loader must stay the same per route.
-  const routeKey = JSON.stringify(route);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const load = useMemo(() => loader(route, language), [routeKey, language]);
   const guest = me.provider === 'externalid' && me.roles.includes('guest');
 
   useEffect(() => {
     if (internal && route.page === 'guestList') navigate('/admin');
   }, [internal, route.page]);
 
+  // One link and one viewer for everybody (S-30); the API decides by grant or by right.
+  if (route.page === 'viewer' && (internal || guest)) {
+    return <Viewer key={route.id} id={route.id} internal={internal} initialLanguage={route.language} />;
+  }
   if (internal) {
-    if (route.page === 'adminPreview' && load) return <Opening load={load} />;
+    if (route.page === 'adminPreview') {
+      return <Viewer key={`${route.id}/${route.variant}`} id={route.id} internal
+        initialLanguage={languageOf(route.variant)} initialDevice={deviceOf(route.variant)} />;
+    }
     if (route.page === 'adminArtifact') return <AdminArtifact id={route.id} me={me} />;
     if (route.page === 'externals') return <Externals me={me} />;
     if (route.page === 'internals') return <Internals />;
     if (route.page === 'trash') return <Trash />;
     return <AdminList admin={isAdmin(me)} />;
   }
-  if (guest) {
-    if (route.page === 'opening' && load) return <Opening load={load} />;
-    return <GuestList focus={route.page === 'guestList' ? route.focus : undefined} />;
-  }
+  if (guest) return <GuestList />;
   return <NoAccess />;
 }
 

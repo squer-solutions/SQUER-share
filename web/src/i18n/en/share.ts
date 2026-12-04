@@ -34,8 +34,6 @@ export const share: ShareTexts = {
   openIn_de: 'Auf Deutsch öffnen',
   openIn_en: 'Open in English',
   opening: 'Opening …',
-  guestShowAll: 'Show all content',
-  notAvailable: 'This content is not or no longer available.',
 
   noAccess: 'This account has no access here.',
 
@@ -64,7 +62,7 @@ export const share: ShareTexts = {
   detailTexts: 'Title and description',
   detailTextsHint: 'Externals see the English text when their interface is in English; otherwise the German one.',
   detailVariants: 'Versions',
-  detailVariantsHint: 'Up to four versions. Externals choose the language when opening if both exist; desktop or phone follows their screen. If the matching view is missing, the other one of the same language is shown. Each version opens in a window of its own, full size, exactly as made in Claude.',
+  detailVariantsHint: 'Up to four versions. Externals choose the language when opening if both exist; desktop or phone follows their screen. If the matching view is missing, the other one of the same language is shown. Each version appears in the viewer of the portal, almost full screen and exactly as made in Claude.',
   detailExport: 'Upload export from Claude',
   detailExportHint: 'Select the files from the skill "squer-share-export" (e.g. pitch.de-desktop.html, pitch.en-mobile.html) at once; the version follows from the file name.',
   detailExportDone: '{count} version(s) uploaded: {variants}.',
@@ -221,4 +219,22 @@ export const share: ShareTexts = {
   inviteManyBodyTemplate:
     'Hello,\n\nI have shared the following with you:\n{items}\n\nSign in with this e-mail address ({email}); you will receive a one-time code by e-mail. No account or password needed.{expiry}\n\nBest regards\n{sender}',
   intMemberTag: 'member: {access}',
+
+  // Viewer: one link and one viewer for everybody (S-30)
+  viewerBack: 'Back to overview',
+  viewerLanguage: 'Language',
+  viewerLang_de: 'DE',
+  viewerLang_en: 'EN',
+  viewerDevice: 'View',
+  viewerManage: 'Manage',
+  viewerFullscreen: 'Full screen',
+  viewerDeniedTitle: 'No access',
+  viewerDeniedText: 'The signed-in account cannot open anything under this link. The content may be shared with another email address, the access may have expired or it may have been withdrawn.',
+  viewerDeniedHint: 'Please contact the person who sent you the link.',
+  viewerNoFile: 'No file has been uploaded for this artifact yet.',
+  viewerFailed: 'The content could not be loaded.',
+  viewerRetry: 'Try again',
+  detailCopyLink: 'Copy link',
+  detailLinkCopied: 'Link copied: {link} – it is permanent and always requires sign-in.',
+  detailLinkManual: 'Link to copy: {link}',
 };
