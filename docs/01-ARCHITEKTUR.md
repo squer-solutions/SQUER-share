@@ -86,6 +86,7 @@ Mitarbeitende erstellen Artefakte in Claude. Zwei Bausteine bringen sie unverän
 | `list_artifacts`, `get_artifact` | lesen: Artefakte, Fassungen, Freigaben, Aufrufe |
 | `create_artifact`, `update_artifact` | anlegen; Texte ändern; `archived` nimmt offline („löschen“) oder stellt wieder her |
 | `upload_version`, `remove_version` | Fassung hochladen oder ersetzen (höchstens 8 MB), Fassung herausnehmen |
+| `change_grant_expiry`, `revoke_grant` | Ablauf einer Freigabe ändern (Tage, Datum, unbefristet); Freigabe widerrufen, endgültig ([S-23](03-ENTSCHEIDUNGEN.md)) |
 | `preview_link` | Link auf eine Fassung, 10 Minuten gültig |
 
-Einladen und Freigaben ändern gibt es nur in der Verwaltung, weil die Einladung aus dem eigenen Postfach geht ([S-16](03-ENTSCHEIDUNGEN.md)). Nichts wird gelöscht; Archivieren wirkt sofort für alle Empfänger. Solange `MCP_CLIENT_ID` leer ist, antwortet der Endpunkt mit 404.
+Neue Empfänger einladen gibt es nur in der Verwaltung, weil die Einladung aus dem eigenen Postfach geht ([S-16](03-ENTSCHEIDUNGEN.md)). Nichts wird gelöscht; Archivieren wirkt sofort für alle Empfänger. Solange `MCP_CLIENT_ID` leer ist, antwortet der Endpunkt mit 404.

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { issuerFor, principalFromClaims, type McpAuthConfig } from '../src/domain/mcpAuth.js';
 import { handleRpc, parseRpc } from '../src/mcp/protocol.js';
 import { bearerToken, principalFromToken } from '../src/platform/mcpToken.js';
+import * as adminService from '../src/services/admin.js';
 import { admin, setup } from './helpers.js';
 
 const TENANT = '11111111-1111-1111-1111-111111111111';
@@ -63,7 +64,7 @@ describe('MCP protocol', () => {
     expect(init && 'result' in init && init.result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
     const list = await handleRpc(deps, admin, rpc('tools/list')!);
     const names = list && 'result' in list ? (list.result as { tools: { name: string }[] }).tools.map((tool) => tool.name) : [];
-    expect(names).toEqual(['list_artifacts', 'get_artifact', 'create_artifact', 'update_artifact', 'upload_version', 'remove_version', 'preview_link']);
+    expect(names).toEqual(['list_artifacts', 'get_artifact', 'create_artifact', 'update_artifact', 'upload_version', 'remove_version', 'change_grant_expiry', 'revoke_grant', 'preview_link']);
     expect(await handleRpc(deps, admin, parseRpc({ jsonrpc: '2.0', method: 'notifications/initialized' })!)).toBeUndefined();
     expect(parseRpc([{ jsonrpc: '2.0' }])).toBeUndefined();
   });
@@ -89,5 +90,27 @@ describe('MCP protocol', () => {
     await call('update_artifact', { artifactId: id, archived: true });
     expect(await call('list_artifacts', {})).toEqual({ isError: false, data: [] });
     expect((await call('list_artifacts', { includeArchived: true })).data).toHaveLength(1);
+  });
+
+  it('changes the expiry of a grant and revokes it', async () => {
+    const deps = setup();
+    const artifact = await adminService.createArtifact(deps, admin, { title: 'Pitch', description: '' });
+    const grant = await adminService.grantAccess(deps, admin, artifact.id, { email: 'kunde@example.com', expiresAt: null });
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const answer = await handleRpc(deps, admin, rpc('tools/call', { name, arguments: { artifactId: artifact.id, grantId: grant.id, ...args } })!);
+      return answer && 'result' in answer ? (answer.result as { content: { text: string }[]; isError: boolean }) : undefined;
+    };
+    const now = deps.clock.now().getTime();
+    const thirty = JSON.parse((await call('change_grant_expiry', { days: 30 }))?.content[0]?.text ?? '{}');
+    expect(new Date(thirty.expiresAt).getTime() - now).toBe(30 * 24 * 60 * 60 * 1000);
+    const until = JSON.parse((await call('change_grant_expiry', { expiresAt: '2027-01-31T23:59:59+01:00' }))?.content[0]?.text ?? '{}');
+    expect(until.expiresAt).toBe('2027-01-31T22:59:59.000Z');
+    expect(JSON.parse((await call('change_grant_expiry', { unlimited: true }))?.content[0]?.text ?? '{}').expiresAt).toBeNull();
+    expect((await call('change_grant_expiry', { days: 7, unlimited: true }))?.isError).toBe(true);
+    expect((await call('change_grant_expiry', { expiresAt: '2020-01-01T00:00:00Z' }))?.isError).toBe(true);
+
+    const revoked = JSON.parse((await call('revoke_grant', {}))?.content[0]?.text ?? '{}');
+    expect(revoked.revokedBy).toBe(admin.email);
+    expect((await call('change_grant_expiry', { days: 7 }))?.isError).toBe(true);
   });
 });

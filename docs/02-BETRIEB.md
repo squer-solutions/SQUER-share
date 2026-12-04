@@ -20,7 +20,7 @@ Jeder Schritt in §2, der etwas anlegt oder Rechte, Identitäten oder Secrets ä
 | 7 | Client-IDs eintragen | `internalAuthAppId`, `externalIdAppId` in `infra/main.bicepparam`, per PR; dann `infra/deploy.sh apply` | ja |
 | 8 | Identität der CD | `infra/deploy.sh whatif-cd`, dann `apply-cd`; Ausgabe `clientId` als Variable `AZURE_CLIENT_ID` | ja |
 | 9 | GitHub: Environment `production` und Variablen aus §4 | Repository-Einstellungen | ja |
-| 10 | Domain | CNAME `share.squer.io` → Standard-Hostname der Static Web App; `customDomain` setzen und `apply`; Redirect-URIs aus 4 und 5 ergänzen | ja |
+| 10 | Domain `share.squer.io` ([S-10](03-ENTSCHEIDUNGEN.md)) | §8 | ja |
 | 11 | Erste Auslieferung | Merge nach `main` → CI → CD | Merge-Ja |
 | 12 | Abnahme | §6 | – |
 | 13 | Skill und Connector in Claude bereitstellen | §7 | ja |
@@ -84,3 +84,15 @@ Beides richtet eine Person mit Owner-Rechten in der Claude-Organisation ein; jed
 **Connector.** In Claude einen eigenen Connector anlegen: URL `https://<function-host>/api/mcp`, OAuth-Client-ID und -Secret der App-Registrierung „SQUER Share MCP“ (§2, Schritt 5a). Das Secret wird nur dort eingetragen, nie in Repository, Chat oder Log. Mitarbeitende verbinden sich danach einzeln mit ihrem SQUER-Konto.
 
 Noch nicht in Azure geprüft: ob Claude die Anmeldung über Entra ID mit dem Hinweis aus `/api/mcp/oauth-protected-resource` ohne weitere Anpassung durchläuft (Entra kennt keine dynamische Client-Registrierung und erwartet den Scope `api://<client-id>/Share.Manage`). Scheitert das, ist der nächste Schritt eine eigene Domain für den Endpunkt mit passender App-ID-URI ([S-24](03-ENTSCHEIDUNGEN.md)).
+
+## 8. Domain `share.squer.io`
+
+Der CNAME-Eintrag besteht bereits. Er muss auf den Standard-Hostnamen der Static Web App zeigen, den Azure erst beim Anlegen vergibt (Schritt 2). Reihenfolge:
+
+1. Nach `infra/deploy.sh apply` den Hostnamen lesen: `az staticwebapp show --name <swa> --resource-group SQUER_SHARE --query defaultHostname -o tsv`, z. B. `zealous-river-0a1b2c3d4.4.azurestaticapps.net`.
+2. Im DNS von `squer.io`: `share` CNAME → dieser Hostname (ohne `https://`, ohne Pfad), TTL 3600 oder kürzer. Kein A-, AAAA- oder TXT-Eintrag für `share` daneben; ein CNAME verträgt keine weiteren Einträge mit demselben Namen.
+3. Gibt es für `squer.io` CAA-Einträge, muss einer DigiCert erlauben (`0 issue "digicert.com"`); sonst stellt Azure kein Zertifikat aus. Ohne CAA-Einträge ist nichts zu tun.
+4. Warten, bis der CNAME weltweit sichtbar ist (`nslookup share.squer.io` zeigt den Hostnamen der Static Web App).
+5. `customDomain = 'share.squer.io'` in `infra/main.bicepparam` per PR, dann `infra/deploy.sh whatif` und `apply`. Azure prüft den CNAME und stellt das Zertifikat aus (bis zu einige Stunden). Erst dann setzen, sonst scheitert die Bereitstellung an der Validierung.
+6. Redirect-URIs auf `https://share.squer.io/...` umstellen: App-Registrierung im External-ID-Mandanten (`/.auth/login/externalid/callback`), im SQUER-Mandanten (`/.auth/login/aad/callback` und SPA `/mail-redirect.html`).
+7. Prüfen: `https://share.squer.io` lädt mit gültigem Zertifikat; der Standard-Hostname leitet nicht um, bleibt aber erreichbar. Einladungen enthalten ab dann Links auf `share.squer.io`.

@@ -8,7 +8,7 @@
 |---|---|---|---|
 | Mitarbeitende mit App-Rolle `Share.Admin` | SQUER-Mandant (`aad`) | `share_admin` | alles in `/admin`: anlegen, hochladen, freigeben, widerrufen, einladen, Aufrufe sehen |
 | Externe | External ID (`externalid`), E-Mail + Einmalcode | `guest` | Liste und Öffnen der Artefakte, die ihrer Adresse aktiv freigegeben sind |
-| Mitarbeitende mit `Share.Admin` in Claude | Connector, Entra-Token mit Scope `Share.Manage` | `share_admin` | Werkzeuge aus [01 §5](01-ARCHITEKTUR.md): anlegen, hochladen, ändern, archivieren, lesen; nicht einladen, nicht freigeben |
+| Mitarbeitende mit `Share.Admin` in Claude | Connector, Entra-Token mit Scope `Share.Manage` | `share_admin` | Werkzeuge aus [01 §5](01-ARCHITEKTUR.md): anlegen, hochladen, ändern, archivieren, lesen, Ablauf ändern, widerrufen; nicht einladen |
 | alle anderen | – | – | Landeseite |
 
 - Die Rollen vergibt `/api/roles` nur aus den Claims der Anmeldung (`api/src/domain/roles.ts`). `share_admin` setzt den SQUER-Mandanten und die App-Rolle voraus; eine Anmeldung über External ID wird nie `share_admin`.
@@ -36,7 +36,7 @@ Die API hat kein Mailrecht. Eingeladen wird aus dem Browser der angemeldeten Per
 
 - Nur delegierte Tokens einer Person: App-only-Tokens haben keinen Scope und werden abgewiesen. Geprüft werden Signatur (Schlüssel des SQUER-Mandanten), Aussteller, Zielgruppe, Lebensdauer, Mandant, Scope `Share.Manage` und App-Rolle `Share.Admin` (`api/src/domain/mcpAuth.ts`, Tests in `api/tests/mcp.test.ts`).
 - Ruft ein Browser auf, muss sein Origin in `MCP_ALLOWED_ORIGINS` stehen (Schutz vor DNS-Rebinding und fremden Seiten).
-- Die Werkzeuge haben keine Rechte, die die Verwaltung nicht hat, und keine zum Einladen oder Freigeben. Jede Änderung trägt die Adresse der Person; jeder Werkzeugaufruf steht im Log der Function App.
+- Die Werkzeuge haben keine Rechte, die die Verwaltung nicht hat, und keine zum Einladen; neue Freigaben entstehen nur mit der Einladung in der Verwaltung. Jede Änderung trägt die Adresse der Person; jeder Werkzeugaufruf steht im Log der Function App.
 - Inhalte, die Claude hochlädt, laufen wie jedes Artefakt in der Sandbox des Content-Hosts.
 
 ## 4. Datenschutz

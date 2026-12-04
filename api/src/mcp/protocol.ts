@@ -43,7 +43,7 @@ const INSTRUCTIONS = [
   'SQUER Share shares artifacts (HTML pages, PDFs, images) with external people by link.',
   'Each artifact has up to four versions: de-desktop, de-mobile, en-desktop, en-mobile.',
   'Recipients choose the language when opening; desktop or mobile follows their screen.',
-  'Inviting and grant changes happen in the administration area of the portal, not here.',
+  'Existing grants can be changed or revoked here; new recipients are invited in the administration area of the portal, because the invitation is sent from the person\'s own mailbox.',
 ].join(' ');
 
 async function callTool(deps: ToolDeps, principal: Principal, params: Record<string, unknown>): Promise<unknown> {
@@ -84,7 +84,7 @@ export async function handleRpc(deps: ToolDeps, principal: Principal, request: R
           title: spec.title,
           description: spec.description,
           inputSchema: spec.inputSchema,
-          annotations: { readOnlyHint: spec.readOnly, destructiveHint: false, openWorldHint: false },
+          annotations: { readOnlyHint: spec.readOnly, destructiveHint: spec.destructive, openWorldHint: false },
         })),
       });
     case 'tools/call':

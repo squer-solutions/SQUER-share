@@ -15,6 +15,8 @@ interface Tool<S extends z.ZodType> {
   description: string;
   input: S;
   readOnly: boolean;
+  /** Cannot be undone (revoking a grant); Claude asks the person before calling it. */
+  destructive?: boolean;
   run(deps: ToolDeps, principal: Principal, input: z.output<S>): Promise<unknown>;
 }
 
@@ -25,6 +27,7 @@ export interface ToolSpec {
   description: string;
   inputSchema: Record<string, unknown>;
   readOnly: boolean;
+  destructive: boolean;
   call(deps: ToolDeps, principal: Principal, args: unknown): Promise<unknown>;
 }
 
@@ -40,6 +43,7 @@ function tool<S extends z.ZodType>(definition: Tool<S>): ToolSpec {
     description: definition.description,
     inputSchema: inputSchemaOf(definition.input),
     readOnly: definition.readOnly,
+    destructive: definition.destructive ?? false,
     call: async (deps, principal, args) => {
       const parsed = definition.input.safeParse(args ?? {});
       if (!parsed.success) throw new ShareError('invalid', z.prettifyError(parsed.error));
@@ -50,6 +54,24 @@ function tool<S extends z.ZodType>(definition: Tool<S>): ToolSpec {
 
 const artifactId = z.uuid().describe('ID of the artifact, from list_artifacts or create_artifact');
 const variantKey = variant.describe('Version: language (de, en) and view (desktop, mobile)');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const grantId = z.uuid().describe('ID of the grant, from get_artifact (grants[].id)');
+
+const expiryInput = z.object({
+  artifactId,
+  grantId,
+  days: z.number().int().min(1).max(730).optional().describe('Access for this many days from now, e.g. 7, 30, 90'),
+  expiresAt: z.iso.datetime({ offset: true }).optional().describe('Access until this moment, ISO 8601 with offset, e.g. 2027-01-31T23:59:59+01:00'),
+  unlimited: z.boolean().optional().describe('true: access without expiry'),
+}).refine((value) => [value.days !== undefined, value.expiresAt !== undefined, value.unlimited === true].filter(Boolean).length === 1,
+  'give exactly one of days, expiresAt or unlimited=true');
+
+function expiryOf(input: z.output<typeof expiryInput>, now: Date): string | null {
+  if (input.unlimited === true) return null;
+  if (input.days !== undefined) return new Date(now.getTime() + input.days * DAY_MS).toISOString();
+  return input.expiresAt ?? null;
+}
 
 const uploadInput = z.object({
   artifactId,
@@ -71,9 +93,9 @@ function fileBytes(input: z.output<typeof uploadInput>): Uint8Array {
 
 /**
  * Tools for internal people in Claude. They act with the person's own account and the same
- * services as the administration area. Grants and invitations stay in the administration area:
- * the invitation is sent from the person's mailbox there (S-16). Nothing is ever deleted;
- * "delete" archives (S-21).
+ * services as the administration area. Existing grants can be changed and revoked here (S-23);
+ * new grants come with an invitation, which is sent from the person's mailbox in the
+ * administration area (S-16). Nothing is ever deleted; "delete" archives (S-21).
  */
 export const TOOLS: readonly ToolSpec[] = [
   tool({
@@ -129,6 +151,23 @@ export const TOOLS: readonly ToolSpec[] = [
     input: z.object({ artifactId, variant: variantKey }),
     readOnly: false,
     run: (deps, principal, input) => admin.removeVariant(deps, principal, input.artifactId, input.variant),
+  }),
+  tool({
+    name: 'change_grant_expiry',
+    title: 'Change access period',
+    description: 'Changes how long one recipient can see an artifact: a number of days from now, a date, or unlimited. Takes effect at once. Revoked grants cannot be changed.',
+    input: expiryInput,
+    readOnly: false,
+    run: (deps, _principal, input) => admin.changeExpiry(deps, input.artifactId, input.grantId, expiryOf(input, deps.clock.now())),
+  }),
+  tool({
+    name: 'revoke_grant',
+    title: 'Revoke access',
+    description: 'Revokes one recipient\'s access to an artifact at once, also for a page they have open (next load). Final: to give access again, invite again in the administration area. Confirm with the person first.',
+    input: z.object({ artifactId, grantId }),
+    readOnly: false,
+    destructive: true,
+    run: (deps, principal, input) => admin.revokeGrant(deps, principal, input.artifactId, input.grantId),
   }),
   tool({
     name: 'preview_link',
