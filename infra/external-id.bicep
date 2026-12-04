@@ -19,7 +19,7 @@ param countryCode string = 'AT'
 param location string = 'Europe'
 
 resource externalId 'Microsoft.AzureActiveDirectory/ciamDirectories@2023-05-17-preview' = {
-  name: tenantName
+  name: '${tenantName}.onmicrosoft.com'
   location: location
   tags: { product: 'squer-share', managedBy: 'bicep' }
   sku: { name: 'Base', tier: 'A0' }
