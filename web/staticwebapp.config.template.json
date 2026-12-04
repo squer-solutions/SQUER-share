@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json.schemastore.org/staticwebapp.config.json",
+  "auth": {
+    "rolesSource": "/api/roles",
+    "identityProviders": {
+      "azureActiveDirectory": {
+        "registration": {
+          "openIdIssuer": "https://login.microsoftonline.com/__INTERNAL_TENANT_ID__/v2.0",
+          "clientIdSettingName": "AAD_CLIENT_ID",
+          "clientSecretSettingName": "AAD_CLIENT_SECRET"
+        },
+        "login": { "loginParameters": ["scope=openid profile email"] }
+      },
+      "customOpenIdConnectProviders": {
+        "externalid": {
+          "registration": {
+            "clientIdSettingName": "EXTERNALID_CLIENT_ID",
+            "clientCredential": { "clientSecretSettingName": "EXTERNALID_CLIENT_SECRET" },
+            "openIdConnectConfiguration": { "wellKnownOpenIdConfiguration": "__EXTERNALID_WELL_KNOWN__" }
+          },
+          "login": {
+            "nameClaimType": "email",
+            "scopes": ["openid", "profile", "email"],
+            "loginParameterNames": []
+          }
+        }
+      }
+    }
+  },
+  "routes": [
+    { "route": "/.auth/login/github", "statusCode": 404 },
+    { "route": "/.auth/login/twitter", "statusCode": 404 },
+    { "route": "/.auth/login/aadb2c", "statusCode": 404 },
+    { "route": "/api/content/*", "statusCode": 404 },
+    { "route": "/api/admin/*", "allowedRoles": ["share_admin"] },
+    { "route": "/admin", "allowedRoles": ["share_admin"] },
+    { "route": "/admin/*", "allowedRoles": ["share_admin"] },
+    { "route": "/api/me/*", "allowedRoles": ["guest"] },
+    { "route": "/mail-redirect.html", "allowedRoles": ["share_admin"] }
+  ],
+  "responseOverrides": {
+    "401": { "redirect": "/", "statusCode": 302 },
+    "403": { "rewrite": "/index.html" },
+    "404": { "rewrite": "/index.html" }
+  },
+  "navigationFallback": {
+    "rewrite": "/index.html",
+    "exclude": ["/assets/*", "/.auth/*", "/api/*", "/mail-redirect.html"]
+  },
+  "globalHeaders": {
+    "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://graph.microsoft.com https://login.microsoftonline.com; frame-src __CONTENT_ORIGIN__ https://login.microsoftonline.com; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Strict-Transport-Security": "max-age=31536000",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "X-Robots-Tag": "noindex, nofollow"
+  },
+  "mimeTypes": { ".json": "application/json" }
+}

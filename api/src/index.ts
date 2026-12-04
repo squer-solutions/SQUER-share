@@ -1,0 +1,5 @@
+// Entry point: registers every function. CI imports dist/index.js to prove that all of them load.
+import './functions/roles.js';
+import './functions/guest.js';
+import './functions/admin.js';
+import './functions/content.js';

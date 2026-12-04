@@ -1,0 +1,42 @@
+# Sicherheit
+
+> **Status:** Gültig · Stand 04.12.2026 · Rechte, Trennung der Origins, Datenschutz.
+
+## 1. Rechte
+
+| Wer | Anmeldung | Rolle | Darf |
+|---|---|---|---|
+| Mitarbeitende mit App-Rolle `Share.Admin` | SQUER-Mandant (`aad`) | `share_admin` | alles in `/admin`: anlegen, hochladen, freigeben, widerrufen, einladen, Aufrufe sehen |
+| Externe | External ID (`externalid`), E-Mail + Einmalcode | `guest` | Liste und Öffnen der Artefakte, die ihrer Adresse aktiv freigegeben sind |
+| alle anderen | – | – | Landeseite |
+
+- Die Rollen vergibt `/api/roles` nur aus den Claims der Anmeldung (`api/src/domain/roles.ts`). `share_admin` setzt den SQUER-Mandanten und die App-Rolle voraus; eine Anmeldung über External ID wird nie `share_admin`.
+- Die API prüft Anmeldeweg und Rolle zusammen (`api/src/platform/principal.ts`). Eine Rolle aus dem falschen Anmeldeweg zählt nicht.
+- Die Routen der Static Web App sperren `/admin`, `/api/admin/*` und `/api/me/*` zusätzlich, unabhängig von der Oberfläche.
+- Die Function App beantwortet jeden Aufruf, der nicht über die Static Web App kommt, mit 401 (`functionAuth` in `infra/main.bicep`). Einzige Ausnahme ist `/api/content`, das keinen Anmeldekopf liest. Die CD prüft das nach jeder Auslieferung.
+- Unbekannte, archivierte und nicht freigegebene Artefakte antworten gleich („nicht gefunden“). So lassen sich IDs nicht ausprobieren.
+
+## 2. Trennung der Origins
+
+Artefakte sind fremdes HTML mit Skripten. Sie dürfen weder die Sitzung des Portals noch dessen API erreichen.
+
+1. **Anderer Host:** Ausgeliefert wird nur unter dem Hostnamen der Function App, nie unter dem Portal. Die Static Web App sperrt `/api/content/*`.
+2. **CSP-Sandbox:** HTML und SVG bekommen `sandbox` ohne `allow-same-origin`, auch beim direkten Öffnen im eigenen Tab. Sie haben einen undurchsichtigen Origin, keinen Zugriff auf Cookies oder Speicher, `connect-src 'none'` und `form-action 'none'`. Skripte, Styles und Schriften laden nur von den CDNs, die Claude-Artefakte nutzen.
+3. **Einbetten nur im Portal:** `frame-ancestors` erlaubt nur den Origin des Portals.
+4. **Ticket statt Link:** Die URL des Inhalts gilt 10 Minuten und prüft die Freigabe bei jedem Abruf. `Referrer-Policy: no-referrer` verhindert, dass sie an CDNs gelangt. Ein weitergeleiteter Portal-Link verlangt die Anmeldung mit der freigegebenen Adresse.
+
+PDFs und Bilder laufen ohne Sandbox, weil Browser PDFs darin nicht anzeigen. Sie führen kein Skript im Kontext des Portals aus.
+
+## 3. Mail
+
+Die API hat kein Mailrecht. Eingeladen wird aus dem Browser der angemeldeten Person mit deren delegiertem `Mail.Send`; das Token liegt nur im Session-Speicher dieses Tabs. Vor dem Senden prüft die Oberfläche, dass das Microsoft-Konto dieselbe Adresse hat wie die Anmeldung.
+
+## 4. Datenschutz
+
+Gespeichert werden E-Mail-Adressen der Empfänger, Zeitpunkte ihrer Aufrufe und wer wann eingeladen hat. Es gibt keine automatische Löschung; die Regeln dazu sind offen ([S-9](03-ENTSCHEIDUNGEN.md)). External ID speichert die Konten der Externen im eigenen Mandanten, getrennt vom SQUER-Mandanten.
+
+## 5. Bekannte Grenzen
+
+- Wer ein Artefakt sehen darf, kann es speichern, abfotografieren oder weitergeben. Freigaben steuern den Zugang, nicht die Verbreitung.
+- Größe des Uploads: Ob die Static Web App 25 MB an die API durchreicht, ist bei der Abnahme zu prüfen ([02 §6](02-BETRIEB.md)).
+- Ob die Plattform-Authentifizierung den Ausschluss von `/api/content` bei einer verlinkten Static Web App beachtet, prüft `scripts/check-direct-access.sh` nach der ersten Auslieferung.
