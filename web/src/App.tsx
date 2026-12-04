@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Logo } from './components/Logo.js';
-import { I18nContext, initialLanguage, translate, type I18n, type Language } from './i18n/index.js';
-import { fetchMe } from './lib/api.js';
+import { I18nContext, initialLanguage, translate, useI18n as useI18nOf, type I18n, type Language } from './i18n/index.js';
+import { adminApi, fetchMe, guestApi } from './lib/api.js';
 import { navigate, parseRoute, usePath, type Route } from './lib/router.js';
+import { detectDevice, deviceOf, localized } from './lib/variants.js';
 import type { Me } from './lib/types.js';
 import { AdminArtifact } from './pages/AdminArtifact.js';
 import { AdminList } from './pages/AdminList.js';
@@ -10,7 +11,7 @@ import { Externals } from './pages/Externals.js';
 import { GuestList } from './pages/GuestList.js';
 import { Internals } from './pages/Internals.js';
 import { Login, NoAccess } from './pages/Login.js';
-import { Viewer } from './pages/Viewer.js';
+import { Opening, type Opened } from './pages/Opening.js';
 
 const ADMIN_NAV = [
   { path: '/admin', label: 'navArtifacts', pages: ['adminList', 'adminArtifact'] },
@@ -44,12 +45,37 @@ function Header({ me, i18n, route }: { me: Me | null; i18n: I18n; route: Route }
   );
 }
 
+/** What the opening window loads: a guest ticket for the chosen language, or an admin preview. */
+function loader(route: Route, uiLanguage: Language): (() => Promise<Opened>) | undefined {
+  if (route.page === 'opening') {
+    return async () => {
+      const opened = await guestApi.open(route.id, route.language, detectDevice());
+      return { contentUrl: opened.contentUrl, contentType: opened.contentType, device: deviceOf(opened.variant),
+        title: localized(uiLanguage, opened.title, opened.titleEn) };
+    };
+  }
+  if (route.page === 'adminPreview') {
+    return async () => {
+      const details = await adminApi.details(route.id);
+      const file = details.artifact.variants.find((item) => item.key === route.variant);
+      const { contentUrl } = await adminApi.preview(route.id, route.variant);
+      return { contentUrl, contentType: file?.contentType ?? '', device: deviceOf(route.variant), title: details.artifact.title };
+    };
+  }
+  return undefined;
+}
+
 /**
  * The page shown depends on the provider and role. The same rules hold in the API and in the
  * routes of web/staticwebapp.config.json; this is only the presentation.
  */
 function Page({ me, route }: { me: Me; route: Route }) {
+  const { language } = useI18nOf();
   const admin = isAdmin(me);
+  // parseRoute returns a new object on every render; the loader must stay the same per route.
+  const routeKey = JSON.stringify(route);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const load = useMemo(() => loader(route, language), [routeKey, language]);
   const guest = me.provider === 'externalid' && me.roles.includes('guest');
 
   useEffect(() => {
@@ -57,14 +83,15 @@ function Page({ me, route }: { me: Me; route: Route }) {
   }, [admin, route.page]);
 
   if (admin) {
+    if (route.page === 'adminPreview' && load) return <Opening load={load} />;
     if (route.page === 'adminArtifact') return <AdminArtifact id={route.id} senderEmail={me.email} />;
     if (route.page === 'externals') return <Externals />;
     if (route.page === 'internals') return <Internals />;
     return <AdminList />;
   }
   if (guest) {
-    if (route.page === 'viewer') return <Viewer id={route.id} />;
-    return <GuestList />;
+    if (route.page === 'opening' && load) return <Opening load={load} />;
+    return <GuestList focus={route.page === 'guestList' ? route.focus : undefined} />;
   }
   return <NoAccess />;
 }

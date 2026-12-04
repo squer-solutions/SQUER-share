@@ -1,0 +1,144 @@
+import { z } from 'zod';
+import { createArtifact, updateArtifact, variant } from '../contracts/schemas.js';
+import { ShareError } from '../domain/errors.js';
+import type { Principal } from '../domain/types.js';
+import * as admin from '../services/admin.js';
+
+/** Smaller than the portal's 25 MB: the file travels base64-encoded inside one JSON-RPC message. */
+export const MCP_MAX_FILE_BYTES = 8 * 1024 * 1024;
+
+export type ToolDeps = admin.AdminDeps & { contentBaseUrl: string };
+
+interface Tool<S extends z.ZodType> {
+  name: string;
+  title: string;
+  description: string;
+  input: S;
+  readOnly: boolean;
+  run(deps: ToolDeps, principal: Principal, input: z.output<S>): Promise<unknown>;
+}
+
+/** A tool as the protocol sees it: JSON schema for Claude, raw arguments validated on every call. */
+export interface ToolSpec {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  readOnly: boolean;
+  call(deps: ToolDeps, principal: Principal, args: unknown): Promise<unknown>;
+}
+
+export function inputSchemaOf(schema: z.ZodType): Record<string, unknown> {
+  const { $schema: _ignored, ...rest } = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
+  return rest;
+}
+
+function tool<S extends z.ZodType>(definition: Tool<S>): ToolSpec {
+  return {
+    name: definition.name,
+    title: definition.title,
+    description: definition.description,
+    inputSchema: inputSchemaOf(definition.input),
+    readOnly: definition.readOnly,
+    call: async (deps, principal, args) => {
+      const parsed = definition.input.safeParse(args ?? {});
+      if (!parsed.success) throw new ShareError('invalid', z.prettifyError(parsed.error));
+      return definition.run(deps, principal, parsed.data);
+    },
+  };
+}
+
+const artifactId = z.uuid().describe('ID of the artifact, from list_artifacts or create_artifact');
+const variantKey = variant.describe('Version: language (de, en) and view (desktop, mobile)');
+
+const uploadInput = z.object({
+  artifactId,
+  variant: variantKey,
+  fileName: z.string().trim().min(1).max(120).describe('File name with extension, e.g. pitch.de-desktop.html; decides the type'),
+  text: z.string().optional().describe('File content as text, for HTML and SVG'),
+  base64: z.string().optional().describe('File content base64-encoded, for PDF and images'),
+}).refine((value) => (value.text === undefined) !== (value.base64 === undefined), 'give exactly one of text or base64');
+
+function fileBytes(input: z.output<typeof uploadInput>): Uint8Array {
+  const bytes = input.text !== undefined
+    ? new TextEncoder().encode(input.text)
+    : new Uint8Array(Buffer.from(input.base64 ?? '', 'base64'));
+  if (bytes.byteLength > MCP_MAX_FILE_BYTES) {
+    throw new ShareError('too_large', 'file larger than 8 MB; upload it in the administration area instead');
+  }
+  return bytes;
+}
+
+/**
+ * Tools for internal people in Claude. They act with the person's own account and the same
+ * services as the administration area. Grants and invitations stay in the administration area:
+ * the invitation is sent from the person's mailbox there (S-16). Nothing is ever deleted;
+ * "delete" archives (S-21).
+ */
+export const TOOLS: readonly ToolSpec[] = [
+  tool({
+    name: 'list_artifacts',
+    title: 'List artifacts',
+    description: 'Lists all artifacts in SQUER Share with their versions, active grants and number of views.',
+    input: z.object({ includeArchived: z.boolean().default(false) }),
+    readOnly: true,
+    run: async (deps, _principal, input) => {
+      const items = await admin.listArtifacts(deps);
+      return items.filter((item) => input.includeArchived || item.archivedAt === null);
+    },
+  }),
+  tool({
+    name: 'get_artifact',
+    title: 'Show artifact',
+    description: 'Shows one artifact: texts, versions, who it is shared with (status, expiry, views) and invitations.',
+    input: z.object({ artifactId }),
+    readOnly: true,
+    run: (deps, _principal, input) => admin.artifactDetails(deps, input.artifactId),
+  }),
+  tool({
+    name: 'create_artifact',
+    title: 'Create artifact',
+    description: 'Creates a new artifact with German title and description, optionally English ones. Upload its versions with upload_version afterwards.',
+    input: createArtifact,
+    readOnly: false,
+    run: (deps, principal, input) => admin.createArtifact(deps, principal, input),
+  }),
+  tool({
+    name: 'update_artifact',
+    title: 'Change artifact',
+    description: 'Changes title or description (German, English). archived=true takes it offline for every recipient at once; archived=false restores it.',
+    input: updateArtifact.extend({ artifactId }),
+    readOnly: false,
+    run: (deps, principal, input) => {
+      const { artifactId: id, ...changes } = input;
+      return admin.updateArtifact(deps, principal, id, changes);
+    },
+  }),
+  tool({
+    name: 'upload_version',
+    title: 'Upload version',
+    description: 'Uploads or replaces one version (de-desktop, de-mobile, en-desktop, en-mobile) of an artifact. Recipients see the new file at their next open. Allowed: HTML, PDF, PNG, JPG, SVG, WebP; at most 8 MB here.',
+    input: uploadInput,
+    readOnly: false,
+    run: (deps, principal, input) => admin.uploadFile(deps, principal, input.artifactId, input.variant, input.fileName, fileBytes(input)),
+  }),
+  tool({
+    name: 'remove_version',
+    title: 'Remove version',
+    description: 'Takes one version out of the artifact. The file stays stored, nothing is deleted.',
+    input: z.object({ artifactId, variant: variantKey }),
+    readOnly: false,
+    run: (deps, principal, input) => admin.removeVariant(deps, principal, input.artifactId, input.variant),
+  }),
+  tool({
+    name: 'preview_link',
+    title: 'Preview link',
+    description: 'Returns a link to one version as recipients see it, valid for 10 minutes, for the person to check in the browser.',
+    input: z.object({ artifactId, variant: variantKey }),
+    readOnly: true,
+    run: async (deps, principal, input) => ({
+      url: await admin.previewTicket(deps, principal, input.artifactId, input.variant),
+      validMinutes: 10,
+    }),
+  }),
+];

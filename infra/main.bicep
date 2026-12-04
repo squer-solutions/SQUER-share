@@ -24,6 +24,9 @@ param internalAuthAppId string
 @description('Client ID of the app registration in the External ID tenant used for sign-in of guests')
 param externalIdAppId string
 
+@description('Client ID of the app registration "SQUER Share MCP" (SQUER tenant) for Claude; empty switches the MCP endpoint off')
+param mcpAppId string = ''
+
 @description('App role that grants the administration area')
 param adminAppRole string = 'Share.Admin'
 
@@ -260,6 +263,7 @@ resource functionSettings 'Microsoft.Web/sites/config@2024-04-01' = {
     ADMIN_APP_ROLE: adminAppRole
     PORTAL_ORIGIN: portalOrigin
     CONTENT_BASE_URL: 'https://${functionApp.properties.defaultHostName}'
+    MCP_CLIENT_ID: mcpAppId
   }
 }
 
@@ -325,7 +329,7 @@ resource functionAuth 'Microsoft.Web/sites/config@2024-04-01' = {
     globalValidation: {
       requireAuthentication: true
       unauthenticatedClientAction: 'Return401'
-      excludedPaths: ['/api/content']
+      excludedPaths: ['/api/content', '/api/mcp']
     }
     identityProviders: {
       azureStaticWebApps: {

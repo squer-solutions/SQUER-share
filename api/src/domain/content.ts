@@ -80,3 +80,28 @@ export function contentHeaders(contentType: string, portalOrigin: string): Recor
   ].join('; ');
   return { ...common, 'Content-Security-Policy': csp };
 }
+
+/**
+ * Page for an unknown or expired ticket, e.g. after a reload more than ten minutes later: artifacts
+ * open in their own window, so the person needs a way back to the portal. Bilingual, no script.
+ */
+export function expiredPage(portalOrigin: string): { headers: Record<string, string>; body: string } {
+  const link = portalOrigin === '' ? '/' : `${portalOrigin}/`;
+  const body = `<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>SQUER Share</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#2c3747}
+main{max-width:28rem;padding:2rem;text-align:center}a{color:#0b7fb3;font-weight:600}p{line-height:1.5}</style></head>
+<body><main><p>Dieser Link ist abgelaufen oder nicht mehr gültig. Bitte öffne den Inhalt erneut über das Portal.</p>
+<p lang="en">This link has expired or is no longer valid. Please open the content again from the portal.</p>
+<p><a href="${link}">SQUER Share</a></p></main></body></html>`;
+  return {
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    },
+    body,
+  };
+}

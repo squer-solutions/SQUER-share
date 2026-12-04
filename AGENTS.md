@@ -22,6 +22,7 @@ Projekt: **SQUER Share**. Ein eigener, vom SQUER Board getrennter Bereich in Azu
 | Web bauen und testen | `cd web && npm run typecheck && npm test && npm run build` |
 | Lokal | API: `cp api/local.settings.example.json api/local.settings.json && cd api && npm start`; Web: `cd web && npm run dev` |
 | Klickbare Demo mit Beispieldaten (eine HTML-Datei) | `cd web && npm run build:demo` → `web/dist-demo/squer-share-demo.html` |
+| Claude-Skill prüfen und packen | `python3 -I scripts/test_check_export.py`, `scripts/build-skill.sh` → `dist-skill/squer-share-export.zip` |
 | Infrastruktur prüfen | `node --test infra/tests/infra.test.mjs scripts/render-swa-config.test.mjs`, `infra/deploy.sh whatif` |
 | Links der Doku prüfen | `python3 scripts/check-doc-links.py` |
 | Aufbau | [docs/01-ARCHITEKTUR.md](docs/01-ARCHITEKTUR.md) |

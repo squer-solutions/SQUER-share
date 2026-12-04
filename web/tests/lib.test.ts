@@ -3,14 +3,18 @@ import { share as de } from '../src/i18n/de/share.js';
 import { share as en } from '../src/i18n/en/share.js';
 import { bodyToHtml, draftInvitation, expiryFrom } from '../src/lib/invitation.js';
 import { parseRoute } from '../src/lib/routes.js';
-import { detectDevice, localized } from '../src/lib/variants.js';
+import { detectDevice, languagesOf, localized, variantFromFileName } from '../src/lib/variants.js';
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
 describe('router', () => {
   it('parses known paths only', () => {
     expect(parseRoute('/')).toEqual({ page: 'guestList' });
-    expect(parseRoute(`/a/${ID}`)).toEqual({ page: 'viewer', id: ID });
+    expect(parseRoute(`/a/${ID}`)).toEqual({ page: 'guestList', focus: ID });
+    expect(parseRoute(`/a/${ID}/oeffnen/en`)).toEqual({ page: 'opening', id: ID, language: 'en' });
+    expect(parseRoute(`/a/${ID}/oeffnen/fr`)).toEqual({ page: 'unknown' });
+    expect(parseRoute(`/admin/a/${ID}/vorschau/de-mobile`)).toEqual({ page: 'adminPreview', id: ID, variant: 'de-mobile' });
+    expect(parseRoute(`/admin/a/${ID}/vorschau/de-tablet`)).toEqual({ page: 'unknown' });
     expect(parseRoute('/admin')).toEqual({ page: 'adminList' });
     expect(parseRoute(`/admin/a/${ID}`)).toEqual({ page: 'adminArtifact', id: ID });
     expect(parseRoute('/admin/externe')).toEqual({ page: 'externals' });
@@ -62,5 +66,20 @@ describe('variants in the display', () => {
   it('treats narrow screens as phones', () => {
     expect(detectDevice(390)).toBe('mobile');
     expect(detectDevice(1280)).toBe('desktop');
+  });
+});
+
+describe('Claude export', () => {
+  it('reads the version from the file name', () => {
+    expect(variantFromFileName('pitch.de-desktop.html')).toBe('de-desktop');
+    expect(variantFromFileName('Pitch_EN-Mobile.HTML')).toBe('en-mobile');
+    expect(variantFromFileName('angebot.en-desktop.pdf')).toBe('en-desktop');
+    expect(variantFromFileName('pitch.html')).toBeUndefined();
+    expect(variantFromFileName('pitch.fr-desktop.html')).toBeUndefined();
+  });
+
+  it('offers the languages that exist', () => {
+    expect(languagesOf(['en-mobile', 'de-desktop'])).toEqual(['de', 'en']);
+    expect(languagesOf(['en-mobile'])).toEqual(['en']);
   });
 });

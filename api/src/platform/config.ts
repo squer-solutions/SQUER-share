@@ -7,6 +7,12 @@ export interface Config {
   /** Base URL of the content host (the Function App's own host name), without trailing slash. */
   contentBaseUrl: string;
   storageAccountName: string;
+  /** Client ID of the app registration "SQUER Share MCP"; empty switches the MCP endpoint off. */
+  mcpClientId: string;
+  /** Delegated scope of that app registration. */
+  mcpScope: string;
+  /** Browser origins allowed to call the MCP endpoint; requests without Origin are server-to-server. */
+  mcpAllowedOrigins: string[];
   store: 'azure' | 'memory';
 }
 
@@ -23,6 +29,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     portalOrigin: (env.PORTAL_ORIGIN ?? '').replace(/\/$/, ''),
     contentBaseUrl: (env.CONTENT_BASE_URL ?? '').replace(/\/$/, ''),
     storageAccountName: env.STORAGE_ACCOUNT_NAME ?? '',
+    mcpClientId: env.MCP_CLIENT_ID ?? '',
+    mcpScope: env.MCP_SCOPE || 'Share.Manage',
+    mcpAllowedOrigins: (env.MCP_ALLOWED_ORIGINS || 'https://claude.ai,https://claude.com').split(',').map((item) => item.trim()).filter(Boolean),
     store,
   };
 }

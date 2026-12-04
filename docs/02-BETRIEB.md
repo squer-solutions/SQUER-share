@@ -15,6 +15,7 @@ Jeder Schritt in §2, der etwas anlegt oder Rechte, Identitäten oder Secrets ä
 | 3 | External-ID-Mandant anlegen (z. B. `squershare`) | als Bicep-Ressource `Microsoft.AzureActiveDirectory/ciamDirectories` oder im Entra Admin Center; offen: [S-11](03-ENTSCHEIDUNGEN.md) | ja |
 | 4 | App-Registrierung **im External-ID-Mandanten** | Web-Redirect `https://<portal>/.auth/login/externalid/callback`; Benutzerflow „E-Mail mit Einmalcode“ mit Self-Service-Registrierung; Claim `email` im ID-Token; Client-Secret anlegen | ja |
 | 5 | App-Registrierung **im SQUER-Mandanten** | Web-Redirect `https://<portal>/.auth/login/aad/callback`; SPA-Redirect `https://<portal>/mail-redirect.html`; delegiert `User.Read` und `Mail.Send`; App-Rolle `Share.Admin`; im Unternehmensanwendungs-Eintrag „Zuweisung erforderlich“ an und die Rolle den berechtigten Personen oder einer Gruppe zuweisen; Client-Secret anlegen | ja |
+| 5a | App-Registrierung **„SQUER Share MCP“ im SQUER-Mandanten** (nur für den Connector, [S-21](03-ENTSCHEIDUNGEN.md)) | Web-Redirect `https://claude.ai/api/mcp/auth_callback`; „Expose an API“ mit App-ID-URI `api://<client-id>` und delegiertem Scope `Share.Manage` (nur Admins einwilligen lassen); App-Rolle `Share.Admin`; `accessTokenAcceptedVersion: 2` im Manifest; „Zuweisung erforderlich“ an und dieselbe Gruppe wie in 5 zuweisen; Client-Secret für Claude anlegen. Die Client-ID kommt als `mcpAppId` in `infra/main.bicepparam` | ja |
 | 6 | Secrets in den Key Vault | `az keyvault secret set --vault-name <kv> --name aad-client-secret --file <datei>`; ebenso `externalid-client-secret`. Nie in die Shell-History oder den Chat | ja |
 | 7 | Client-IDs eintragen | `internalAuthAppId`, `externalIdAppId` in `infra/main.bicepparam`, per PR; dann `infra/deploy.sh apply` | ja |
 | 8 | Identität der CD | `infra/deploy.sh whatif-cd`, dann `apply-cd`; Ausgabe `clientId` als Variable `AZURE_CLIENT_ID` | ja |
@@ -22,6 +23,7 @@ Jeder Schritt in §2, der etwas anlegt oder Rechte, Identitäten oder Secrets ä
 | 10 | Domain | CNAME `share.squer.io` → Standard-Hostname der Static Web App; `customDomain` setzen und `apply`; Redirect-URIs aus 4 und 5 ergänzen | ja |
 | 11 | Erste Auslieferung | Merge nach `main` → CI → CD | Merge-Ja |
 | 12 | Abnahme | §6 | – |
+| 13 | Skill und Connector in Claude bereitstellen | §7 | ja |
 
 ## 3. Einstellungen der Function App
 
@@ -33,7 +35,10 @@ Alle Einstellungen setzt `infra/main.bicep`. Keine davon ist ein Secret.
 | `INTERNAL_TENANT_ID` | SQUER-Mandant; nur dessen Konten können `share_admin` werden |
 | `ADMIN_APP_ROLE` | App-Rolle für die Verwaltung, Standard `Share.Admin` |
 | `PORTAL_ORIGIN` | Origin des Portals; nur dieser darf Inhalte einbetten (`frame-ancestors`) |
-| `CONTENT_BASE_URL` | Hostname der Function App, unter dem der Content-Host ausliefert |
+| `CONTENT_BASE_URL` | Hostname der Function App, unter dem der Content-Host und der Connector erreichbar sind |
+| `MCP_CLIENT_ID` | Client-ID der App-Registrierung „SQUER Share MCP“ (Zielgruppe der Tokens); leer schaltet `/api/mcp` ab |
+| `MCP_SCOPE` | optional, Standard `Share.Manage` |
+| `MCP_ALLOWED_ORIGINS` | optional, Standard `https://claude.ai,https://claude.com`; Browser-Origins, die den Connector aufrufen dürfen |
 
 Die Static Web App erhält `AAD_CLIENT_ID`, `AAD_CLIENT_SECRET`, `EXTERNALID_CLIENT_ID` und `EXTERNALID_CLIENT_SECRET`. Die beiden Secrets sind Key-Vault-Verweise.
 
@@ -61,10 +66,21 @@ Application Insights `appi-share` (Fehler der Functions), Budget `budget-share` 
 ## 6. Abnahme nach der Einrichtung
 
 1. Ein Konto ohne App-Rolle landet nach dem SQUER-Login auf „kein Zugriff“. Ein Konto mit Rolle sieht `/admin`.
-2. HTML-Artefakt in vier Fassungen hochladen (DE/EN × Desktop/Handy), Vorschau jeder Fassung öffnen. Die Seite läuft, CDN-Skripte laden, `fetch` nach außen ist blockiert.
+2. In Claude mit dem Skill ein Artefakt in vier Fassungen exportieren und mit „Export aus Claude hochladen“ auf einmal hochladen. Die Vorschau jeder Fassung öffnet ein neues Fenster, ganzseitig, im Design aus Claude; CDN-Skripte laden, `fetch` nach außen ist blockiert. Die Handy-Fassung erscheint am Desktop im Rahmen.
 3. Eine private Testadresse einladen (30 Tage). Die Mail kommt aus dem eigenen Postfach und liegt in den Gesendeten Elementen.
-4. Mit der Testadresse anmelden, am Desktop und am Handy, Oberfläche auf Deutsch und auf Englisch. Nur dieses Artefakt ist sichtbar, jeweils die passende Fassung; die Aufrufe erscheinen mit Fassung in der Verwaltung und in der Übersicht „Externe“.
+4. Mit der Testadresse anmelden, am Desktop und am Handy. Nur dieses Artefakt ist sichtbar; „Auf Deutsch öffnen“ und „Open in English“ öffnen je ein neues Fenster mit der Fassung für das Gerät. Die Aufrufe erscheinen mit Fassung in der Verwaltung und in der Übersicht „Externe“. Ein Neuladen nach mehr als 10 Minuten zeigt die Seite „Link abgelaufen“ mit dem Weg zurück ins Portal.
 5. Eine andere Adresse meldet sich an und sieht nichts. Ein direkter Aufruf von `/a/<id>` zeigt „nicht verfügbar“.
 6. Freigabe widerrufen. Das geöffnete Artefakt lädt nach einem Neuladen nicht mehr.
-7. `scripts/check-direct-access.sh <function-host>` meldet keinen Fehler.
+7. `scripts/check-direct-access.sh <function-host>` meldet keinen Fehler (auch: `/api/mcp` ohne Token antwortet 401).
+9. Connector: In Claude den Connector hinzufügen (§7), mit einem Konto mit `Share.Admin` anmelden, `list_artifacts` aufrufen, ein Artefakt anlegen, eine Fassung hochladen, `preview_link` öffnen. Ein Konto ohne die Rolle bekommt kein gültiges Token bzw. 401.
 8. PDF und Bild lassen sich ansehen.
+
+## 7. Claude: Skill und Connector
+
+Beides richtet eine Person mit Owner-Rechten in der Claude-Organisation ein; jeder Schritt nach einzelnem Ja von Johannes.
+
+**Skill.** `scripts/build-skill.sh` erzeugt `dist-skill/squer-share-export.zip`; die CI legt dieselbe Datei als Artefakt „squer-share-export“ ab. Die ZIP-Datei wird in Claude als Organisations-Skill hochgeladen. Eine neue Fassung des Skills entsteht nur über einen PR in diesem Repository.
+
+**Connector.** In Claude einen eigenen Connector anlegen: URL `https://<function-host>/api/mcp`, OAuth-Client-ID und -Secret der App-Registrierung „SQUER Share MCP“ (§2, Schritt 5a). Das Secret wird nur dort eingetragen, nie in Repository, Chat oder Log. Mitarbeitende verbinden sich danach einzeln mit ihrem SQUER-Konto.
+
+Noch nicht in Azure geprüft: ob Claude die Anmeldung über Entra ID mit dem Hinweis aus `/api/mcp/oauth-protected-resource` ohne weitere Anpassung durchläuft (Entra kennt keine dynamische Client-Registrierung und erwartet den Scope `api://<client-id>/Share.Manage`). Scheitert das, ist der nächste Schritt eine eigene Domain für den Endpunkt mit passender App-ID-URI ([S-24](03-ENTSCHEIDUNGEN.md)).

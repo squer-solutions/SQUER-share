@@ -8,12 +8,13 @@
 |---|---|---|---|
 | Mitarbeitende mit App-Rolle `Share.Admin` | SQUER-Mandant (`aad`) | `share_admin` | alles in `/admin`: anlegen, hochladen, freigeben, widerrufen, einladen, Aufrufe sehen |
 | Externe | External ID (`externalid`), E-Mail + Einmalcode | `guest` | Liste und Öffnen der Artefakte, die ihrer Adresse aktiv freigegeben sind |
+| Mitarbeitende mit `Share.Admin` in Claude | Connector, Entra-Token mit Scope `Share.Manage` | `share_admin` | Werkzeuge aus [01 §5](01-ARCHITEKTUR.md): anlegen, hochladen, ändern, archivieren, lesen; nicht einladen, nicht freigeben |
 | alle anderen | – | – | Landeseite |
 
 - Die Rollen vergibt `/api/roles` nur aus den Claims der Anmeldung (`api/src/domain/roles.ts`). `share_admin` setzt den SQUER-Mandanten und die App-Rolle voraus; eine Anmeldung über External ID wird nie `share_admin`.
 - Die API prüft Anmeldeweg und Rolle zusammen (`api/src/platform/principal.ts`). Eine Rolle aus dem falschen Anmeldeweg zählt nicht.
 - Die Routen der Static Web App sperren `/admin`, `/api/admin/*` und `/api/me/*` zusätzlich, unabhängig von der Oberfläche.
-- Die Function App beantwortet jeden Aufruf, der nicht über die Static Web App kommt, mit 401 (`functionAuth` in `infra/main.bicep`). Einzige Ausnahme ist `/api/content`, das keinen Anmeldekopf liest. Die CD prüft das nach jeder Auslieferung.
+- Die Function App beantwortet jeden Aufruf, der nicht über die Static Web App kommt, mit 401 (`functionAuth` in `infra/main.bicep`). Ausnahmen sind `/api/content`, das keinen Anmeldekopf liest, und `/api/mcp`, das nur ein selbst geprüftes Entra-Token gelten lässt und den Kopf `x-ms-client-principal` nie liest. `infra/tests/infra.test.mjs` prüft, dass keine andere Route unter diesen Pfaden liegt. Die CD prüft das nach jeder Auslieferung.
 - Unbekannte, archivierte und nicht freigegebene Artefakte antworten gleich („nicht gefunden“). So lassen sich IDs nicht ausprobieren.
 
 ## 2. Trennung der Origins
@@ -22,7 +23,7 @@ Artefakte sind fremdes HTML mit Skripten. Sie dürfen weder die Sitzung des Port
 
 1. **Anderer Host:** Ausgeliefert wird nur unter dem Hostnamen der Function App, nie unter dem Portal. Die Static Web App sperrt `/api/content/*`.
 2. **CSP-Sandbox:** HTML und SVG bekommen `sandbox` ohne `allow-same-origin`, auch beim direkten Öffnen im eigenen Tab. Sie haben einen undurchsichtigen Origin, keinen Zugriff auf Cookies oder Speicher, `connect-src 'none'` und `form-action 'none'`. Skripte, Styles und Schriften laden nur von den CDNs, die Claude-Artefakte nutzen.
-3. **Einbetten nur im Portal:** `frame-ancestors` erlaubt nur den Origin des Portals.
+3. **Eigenes Fenster:** Artefakte öffnen ganzseitig in einem eigenen Fenster ([S-20](03-ENTSCHEIDUNGEN.md)); der Sandbox-Origin gilt dort genauso. Einbetten darf nur das Portal (`frame-ancestors`), das es nur für den Handy-Rahmen tut.
 4. **Ticket statt Link:** Die URL des Inhalts gilt 10 Minuten und prüft die Freigabe bei jedem Abruf. `Referrer-Policy: no-referrer` verhindert, dass sie an CDNs gelangt. Ein weitergeleiteter Portal-Link verlangt die Anmeldung mit der freigegebenen Adresse.
 
 PDFs und Bilder laufen ohne Sandbox, weil Browser PDFs darin nicht anzeigen. Sie führen kein Skript im Kontext des Portals aus.
@@ -30,6 +31,13 @@ PDFs und Bilder laufen ohne Sandbox, weil Browser PDFs darin nicht anzeigen. Sie
 ## 3. Mail
 
 Die API hat kein Mailrecht. Eingeladen wird aus dem Browser der angemeldeten Person mit deren delegiertem `Mail.Send`; das Token liegt nur im Session-Speicher dieses Tabs. Vor dem Senden prüft die Oberfläche, dass das Microsoft-Konto dieselbe Adresse hat wie die Anmeldung.
+
+## 3a. Connector (MCP)
+
+- Nur delegierte Tokens einer Person: App-only-Tokens haben keinen Scope und werden abgewiesen. Geprüft werden Signatur (Schlüssel des SQUER-Mandanten), Aussteller, Zielgruppe, Lebensdauer, Mandant, Scope `Share.Manage` und App-Rolle `Share.Admin` (`api/src/domain/mcpAuth.ts`, Tests in `api/tests/mcp.test.ts`).
+- Ruft ein Browser auf, muss sein Origin in `MCP_ALLOWED_ORIGINS` stehen (Schutz vor DNS-Rebinding und fremden Seiten).
+- Die Werkzeuge haben keine Rechte, die die Verwaltung nicht hat, und keine zum Einladen oder Freigeben. Jede Änderung trägt die Adresse der Person; jeder Werkzeugaufruf steht im Log der Function App.
+- Inhalte, die Claude hochlädt, laufen wie jedes Artefakt in der Sandbox des Content-Hosts.
 
 ## 4. Datenschutz
 

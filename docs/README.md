@@ -9,7 +9,9 @@ SQUER Share ist ein eigener, vom SQUER Board getrennter Bereich in Azure für Ar
 | Baustein | Stand im Code | Nächster Schritt |
 |---|---|---|
 | API (Freigaben, Ablauf, Widerruf, Aufrufe, Einladungsprotokoll, Content-Host) | gebaut, mit Tests gegen einen Speicher im Arbeitsspeicher | Abnahme nach Einrichtung |
-| Oberfläche (Login, Liste, Ansicht, Verwaltung, Einladung aus dem eigenen Postfach) | gebaut | Abnahme nach Einrichtung |
+| Oberfläche (Login, Liste, Öffnen im neuen Fenster, Verwaltung, Einladung aus dem eigenen Postfach, Übersichten) | gebaut | Abnahme nach Einrichtung |
+| Claude-Skill `squer-share-export` (Export DE/EN × Desktop/Handy, Prüfskript) | gebaut, Prüfskript getestet | als Organisations-Skill bereitstellen ([02 §7](02-BETRIEB.md)) |
+| Connector (MCP) für Mitarbeitende | gebaut, mit Tests für Token-Prüfung und Werkzeuge | App-Registrierung, Abnahme mit Claude ([02 §7](02-BETRIEB.md)) |
 | Infrastruktur (`infra/main.bicep`, `infra/cd-identity.bicep`) | geschrieben, kompiliert und gelintet; nichts angelegt | Einrichtung nach [02 §2](02-BETRIEB.md), jeder Schritt nach einzelnem Ja |
 | CI/CD | CI aktiv; CD übersprungen, bis die Variablen aus [02 §4](02-BETRIEB.md) gesetzt sind | Einrichtung |
 

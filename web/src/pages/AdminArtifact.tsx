@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { formatDate, formatDateTime, useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
 import { expiryFrom } from '../lib/invitation.js';
+import { openInNewWindow } from '../lib/opener.js';
 import { navigate } from '../lib/router.js';
+import { previewPath } from '../lib/routes.js';
 import type { ArtifactDetails, GrantView, VariantKey } from '../lib/types.js';
-import { deviceOf, languageOf } from '../lib/variants.js';
+import { deviceOf, languageOf, variantFromFileName } from '../lib/variants.js';
+import { ACCEPT } from './AdminList.js';
 import { ExpiryPicker } from './ExpiryPicker.js';
-import { Frame } from './Frame.js';
 import { InviteDialog, type InviteTarget } from './InviteDialog.js';
 import { VariantSlots } from './VariantSlots.js';
 
@@ -98,7 +100,6 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
   const [details, setDetails] = useState<ArtifactDetails | null>(null);
   const [failed, setFailed] = useState(false);
   const [texts, setTexts] = useState({ title: '', description: '', titleEn: '', descriptionEn: '' });
-  const [preview, setPreview] = useState<{ key: VariantKey; url: string } | null>(null);
   const [inviting, setInviting] = useState<InviteTarget | null>(null);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -128,7 +129,6 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
   async function upload(key: VariantKey, file: File) {
     try {
       await adminApi.upload(id, key, file);
-      setPreview(null);
       load();
     } catch {
       setNotice({ text: t('error'), ok: false });
@@ -137,13 +137,33 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
 
   async function remove(key: VariantKey) {
     await adminApi.removeVariant(id, key);
-    if (preview?.key === key) setPreview(null);
     load();
   }
 
-  async function showPreview(key: VariantKey) {
-    const result = await adminApi.preview(id, key);
-    setPreview({ key, url: result.contentUrl });
+  function showPreview(key: VariantKey) {
+    openInNewWindow(previewPath(id, key));
+  }
+
+  /** Uploads the files of a Claude export at once; the version comes from each file name. */
+  async function uploadExport(files: readonly File[]) {
+    const done: VariantKey[] = [];
+    const skipped: string[] = [];
+    try {
+      for (const file of files) {
+        const key = variantFromFileName(file.name);
+        if (!key) { skipped.push(file.name); continue; }
+        await adminApi.upload(id, key, file);
+        done.push(key);
+      }
+    } catch {
+      setNotice({ text: t('error'), ok: false });
+      load();
+      return;
+    }
+    const parts = [t('detailExportDone', { count: String(done.length), variants: done.map(variantName).join(', ') })];
+    if (skipped.length > 0) parts.push(t('detailExportSkipped', { files: skipped.join(', ') }));
+    setNotice({ text: parts.join(' '), ok: skipped.length === 0 && done.length > 0 });
+    load();
   }
 
   return (
@@ -163,16 +183,14 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
         <div className="panel-head"><h2>{t('detailVariants')}</h2></div>
         <p className="small muted">{t('detailVariantsHint')}</p>
         <VariantSlots artifact={artifact} onUpload={upload} onPreview={showPreview} onRemove={remove} />
-        {preview && (
-          <div className="stack">
-            <div className="row">
-              <strong>{t('detailPreviewOf', { variant: variantName(preview.key) })}</strong>
-              <button className="btn small ghost" onClick={() => setPreview(null)}>{t('detailClosePreview')}</button>
-            </div>
-            <Frame url={preview.url} title={artifact.title} device={deviceOf(preview.key)}
-              contentType={artifact.variants.find((item) => item.key === preview.key)?.contentType ?? ''} />
-          </div>
-        )}
+        <div className="row">
+          <label className="btn primary">
+            {t('detailExport')}
+            <input hidden type="file" multiple accept={ACCEPT}
+              onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void uploadExport(files); }} />
+          </label>
+          <span className="small muted">{t('detailExportHint')}</span>
+        </div>
       </section>
 
       <section className="panel">

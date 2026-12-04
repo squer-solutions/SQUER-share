@@ -30,3 +30,23 @@ export function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+export function parseVariantKey(value: string | null | undefined): VariantKey | undefined {
+  return VARIANT_KEYS.find((key) => key === value);
+}
+
+/**
+ * Version from the file name that the Claude skill "squer-share-export" writes, e.g.
+ * pitch.en-mobile.html or pitch_de-desktop.pdf. Other names give undefined; then the person
+ * chooses the version by hand.
+ */
+export function variantFromFileName(fileName: string): VariantKey | undefined {
+  const match = /[._-](de|en)[._-](desktop|mobile)\.[a-z0-9]+$/i.exec(fileName);
+  if (!match?.[1] || !match[2]) return undefined;
+  return parseVariantKey(`${match[1].toLowerCase()}-${match[2].toLowerCase()}`);
+}
+
+/** The languages an artifact exists in, in the order of LANGUAGES. */
+export function languagesOf(keys: readonly VariantKey[]): Language[] {
+  return LANGUAGES.filter((language) => keys.some((key) => languageOf(key) === language));
+}
