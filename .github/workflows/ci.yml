@@ -43,6 +43,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Production build contains no demo data
+        run: "! grep -rl 'demo-content:\\|maria.huber@example.com' dist"
+      - run: npm run build:demo
       - run: npm audit --audit-level=high
 
   infra:

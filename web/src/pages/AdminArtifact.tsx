@@ -167,7 +167,7 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
         <h2>{t('grantsTitle')}</h2>
         <GrantForm artifactId={id} onSaved={load} />
         {details.grants.length === 0 ? <p className="muted">{t('grantEmpty')}</p> : (
-          <table>
+          <div className="scroll"><table>
             <thead>
               <tr>
                 <th>{t('grantEmail')}</th><th /><th>{t('grantExpires')}</th>
@@ -179,7 +179,7 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
                 <GrantRow key={grant.id} artifactId={id} grant={grant} onChanged={load} onInvite={setInviting} />
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 

@@ -60,7 +60,7 @@ export function AdminList() {
       {!failed && !items && <p className="muted">{t('loading')}</p>}
       {items && items.length === 0 && <p className="muted">{t('adminEmpty')}</p>}
       {items && items.length > 0 && (
-        <table>
+        <div className="scroll"><table>
           <thead>
             <tr><th>{t('adminColTitle')}</th><th>{t('adminColGrants')}</th><th>{t('adminColViews')}</th><th>{t('adminColUpdated')}</th></tr>
           </thead>
@@ -78,7 +78,7 @@ export function AdminList() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </main>
   );

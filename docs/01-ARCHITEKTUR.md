@@ -29,6 +29,7 @@ Alles liegt in einer eigenen Ressourcengruppe; es gibt keine Verbindung zum SQUE
 | `api/src/functions` | dünne HTTP-Routen; Eingaben per zod (`api/src/contracts`) |
 | `web/src` | React-Oberfläche; `pages/` Portal und Verwaltung, `lib/mail.ts` Versand über Graph, `i18n/` Texte DE/EN |
 | `web/staticwebapp.config.template.json` | Anmeldung, Routenrechte, CSP; `scripts/render-swa-config.mjs` setzt die Werte beim Ausliefern |
+| `web/demo/` | klickbare Demo: die echte Oberfläche mit den echten Services der API auf einem Speicher im Browser, ohne Netz; ersetzt nur Router, Mailversand und Portal-Adresse. Nie Teil des Produktiv-Builds |
 | `infra/` | Bicep, `deploy.sh`, statische Prüfungen |
 
 ## 3. Abläufe

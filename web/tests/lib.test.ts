@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { share as de } from '../src/i18n/de/share.js';
 import { share as en } from '../src/i18n/en/share.js';
 import { bodyToHtml, draftInvitation, expiryFrom } from '../src/lib/invitation.js';
-import { parseRoute } from '../src/lib/router.js';
+import { parseRoute } from '../src/lib/routes.js';
 
 const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 

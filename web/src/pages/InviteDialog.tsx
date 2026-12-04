@@ -3,6 +3,7 @@ import { useI18n, type Language } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
 import { bodyToHtml, draftInvitation } from '../lib/invitation.js';
 import { mailConfigured, sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
+import { portalUrl } from '../lib/portal.js';
 import type { Artifact, GrantView } from '../lib/types.js';
 
 interface Props {
@@ -16,7 +17,7 @@ interface Props {
 /** The sender sees and edits the exact text; nothing is sent before the click on "send". */
 export function InviteDialog({ artifact, grant, senderEmail, onDone, onCancel }: Props) {
   const { t, language: uiLanguage } = useI18n();
-  const link = `${window.location.origin}/a/${artifact.id}`;
+  const link = portalUrl(`/a/${artifact.id}`);
   const draft = (language: Language) => draftInvitation({
     language, title: artifact.title, link, email: grant.email, expiresAt: grant.expiresAt, sender: senderEmail,
   });

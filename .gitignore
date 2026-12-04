@@ -4,3 +4,4 @@ coverage/
 local.settings.json
 *.log
 .DS_Store
+dist-demo/

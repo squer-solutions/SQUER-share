@@ -4,12 +4,15 @@
   "private": true,
   "description": "SQUER Share – Portal und Verwaltung (React, Vite, TypeScript)",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:demo": "vite build --config vite.demo.config.ts && node scripts/inline-demo.mjs"
   },
   "dependencies": {
     "@azure/msal-browser": "^4.12.0",
