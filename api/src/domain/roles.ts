@@ -6,7 +6,7 @@ export interface Claim {
 }
 
 export interface RoleConfig {
-  /** Entra tenant of SQUER. Only accounts of this tenant can become share_admin. */
+  /** Entra tenant of SQUER. Only accounts of this tenant become employee or share_admin. */
   internalTenantId: string;
   /** App role of the internal app registration that grants the administration area. */
   adminAppRole: string;
@@ -25,9 +25,10 @@ export function parseProvider(value: string): Provider | undefined {
 }
 
 /**
- * Roles for Static Web Apps after sign-in. Internal accounts get share_admin only with the app role
- * and the SQUER tenant; everybody who signed in through External ID is a guest. A guest sees only
- * artifacts granted to the verified e-mail address, so self-service sign-up exposes nothing.
+ * Roles for Static Web Apps after sign-in. Every account of the SQUER tenant is an employee; with
+ * the app role it is also share_admin. Everybody who signed in through External ID is a guest. A
+ * guest sees only artifacts granted to the verified e-mail address, an employee only what it owns
+ * or what was shared with it, so a self-service sign-up exposes nothing.
  */
 export function rolesFor(provider: string, claims: readonly Claim[], config: RoleConfig): Role[] {
   const parsed = parseProvider(provider);
@@ -36,5 +37,5 @@ export function rolesFor(provider: string, claims: readonly Claim[], config: Rol
   const tenants = claimValues(claims, TENANT_CLAIMS);
   if (config.internalTenantId === '' || !tenants.includes(config.internalTenantId)) return [];
   const appRoles = claimValues(claims, ROLE_CLAIMS);
-  return appRoles.includes(config.adminAppRole) ? ['share_admin'] : [];
+  return appRoles.includes(config.adminAppRole) ? ['share_admin', 'employee'] : ['employee'];
 }

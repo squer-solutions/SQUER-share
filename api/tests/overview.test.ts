@@ -7,6 +7,7 @@ import { admin, guest, setup } from './helpers.js';
 const html = new TextEncoder().encode('<p>x</p>');
 const colleague = { ...admin, id: 'a2', email: 'ben@squer.io' };
 
+
 describe('overviews', () => {
   it('shows per external what they can see and per internal what they shared', async () => {
     const deps = setup();
@@ -22,7 +23,7 @@ describe('overviews', () => {
     await adminService.grantAccess(deps, colleague, pitch.id, { email: 'zweite@example.com', expiresAt: null });
     await openArtifact(deps, guest, pitch.id, { language: 'de', device: 'desktop' });
 
-    const externals = await externalOverview(deps.store, deps.clock);
+    const externals = await externalOverview(deps.store, deps.clock, admin);
     const kunde = externals.find((item) => item.email === guest.email);
     expect(kunde?.activeCount).toBe(1);
     expect(kunde?.access.map((item) => [item.artifactTitle, item.status, item.views])).toEqual(
@@ -30,7 +31,7 @@ describe('overviews', () => {
     );
     expect(kunde?.lastViewAt).not.toBeNull();
 
-    const internals = await internalOverview(deps.store, deps.clock);
+    const internals = await internalOverview(deps.store, deps.clock, admin);
     const anna = internals.find((item) => item.email === admin.email);
     const ben = internals.find((item) => item.email === colleague.email);
     expect(anna).toMatchObject({ artifactsCreated: 1, activeGrantsGiven: 1, invitationsSent: 1 });

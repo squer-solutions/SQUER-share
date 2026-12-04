@@ -1,3 +1,4 @@
+import { accessOf, isAdmin, isInternal, type Access } from '../domain/access.js';
 import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_LIFETIME_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
@@ -15,6 +16,7 @@ export interface AdminDeps {
 export interface ArtifactSummary extends Artifact {
   activeGrants: number;
   views: number;
+  access: Access;
 }
 
 export interface GrantView extends Grant {
@@ -26,15 +28,29 @@ export interface GrantView extends Grant {
 
 export interface ArtifactDetails {
   artifact: Artifact;
+  access: Access;
   grants: GrantView[];
   views: ViewEvent[];
   invitations: Invitation[];
 }
 
-async function requireArtifact(store: ShareStore, id: string): Promise<Artifact> {
+/** Which artifacts a list shows: own ones, ones shared with the person, or every visible one. */
+export type ListFilter = 'mine' | 'shared' | 'all';
+
+type Right = Exclude<keyof Access, 'owner'>;
+
+/**
+ * Loads an artifact and checks one right. Without the right to see it, the answer is the same as
+ * for an unknown id (not_found), so nobody can probe ids; seeing without the wanted right is forbidden.
+ */
+export async function requireAccess(
+  store: ShareStore, principal: Principal, id: string, right: Right,
+): Promise<{ artifact: Artifact; access: Access }> {
   const artifact = await store.getArtifact(id);
-  if (!artifact) throw new ShareError('not_found', 'artifact not found');
-  return artifact;
+  const access = artifact ? accessOf(principal, artifact) : undefined;
+  if (!artifact || !access?.view) throw new ShareError('not_found', 'artifact not found');
+  if (!access[right]) throw new ShareError('forbidden', `no right to ${right}`);
+  return { artifact, access };
 }
 
 async function requireGrant(store: ShareStore, artifactId: string, grantId: string): Promise<Grant> {
@@ -43,15 +59,28 @@ async function requireGrant(store: ShareStore, artifactId: string, grantId: stri
   return grant;
 }
 
-export async function listArtifacts(deps: AdminDeps): Promise<ArtifactSummary[]> {
+function matches(filter: ListFilter, access: Access): boolean {
+  if (filter === 'mine') return access.owner;
+  if (filter === 'shared') return !access.owner && access.view;
+  return access.view;
+}
+
+/**
+ * Artifacts outside the trash that the person may see. Employees see their own and those shared
+ * with them; admins see every artifact. "shared" for an admin lists everything not owned by them.
+ */
+export async function listArtifacts(deps: AdminDeps, principal: Principal, filter: ListFilter = 'all'): Promise<ArtifactSummary[]> {
   const now = deps.clock.now();
   const artifacts = await deps.store.listArtifacts();
   const result: ArtifactSummary[] = [];
   for (const artifact of artifacts) {
+    if (artifact.deletedAt !== null) continue;
+    const access = accessOf(principal, artifact);
+    if (!matches(filter, access)) continue;
     const grants = await deps.store.listGrantsByArtifact(artifact.id);
     const views = await deps.store.listViewsByArtifact(artifact.id);
     const activeGrants = grants.filter((grant) => grantStatus(grant, now) === 'active').length;
-    result.push({ ...artifact, activeGrants, views: views.length });
+    result.push({ ...artifact, activeGrants, views: views.length, access });
   }
   return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -63,7 +92,9 @@ export interface ArtifactTexts {
   descriptionEn?: string;
 }
 
+/** Every internal person may create artifacts; the creator is the owner. */
 export async function createArtifact(deps: AdminDeps, principal: Principal, input: ArtifactTexts): Promise<Artifact> {
+  if (!isInternal(principal)) throw new ShareError('forbidden', 'only internal people create artifacts');
   const now = deps.clock.now().toISOString();
   const artifact: Artifact = {
     id: deps.ids.id(),
@@ -77,6 +108,10 @@ export async function createArtifact(deps: AdminDeps, principal: Principal, inpu
     updatedAt: now,
     updatedBy: principal.email,
     archivedAt: null,
+    ownerEmail: principal.email,
+    members: [],
+    deletedAt: null,
+    deletedBy: null,
   };
   await deps.store.putArtifact(artifact);
   return artifact;
@@ -93,7 +128,7 @@ function sortVariants(variants: ArtifactVariant[]): ArtifactVariant[] {
 export async function uploadFile(
   deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey, fileName: string, body: Uint8Array,
 ): Promise<Artifact> {
-  const artifact = await requireArtifact(deps.store, artifactId);
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'edit');
   const name = safeFileName(fileName);
   const contentType = contentTypeFor(name);
   if (!contentType) throw new ShareError('invalid', 'file type not allowed');
@@ -114,11 +149,11 @@ export async function uploadFile(
   return updated;
 }
 
-/** Takes a variant out of the artifact. The file stays in storage (the system deletes nothing). */
+/** Takes a variant out of the artifact. The file stays in storage until the artifact is deleted for good. */
 export async function removeVariant(
   deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey,
 ): Promise<Artifact> {
-  const artifact = await requireArtifact(deps.store, artifactId);
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'edit');
   if (!artifact.variants.some((item) => item.key === variant)) throw new ShareError('not_found', 'variant not found');
   const updated: Artifact = {
     ...artifact,
@@ -134,7 +169,7 @@ export async function updateArtifact(
   deps: AdminDeps, principal: Principal, artifactId: string,
   input: Partial<ArtifactTexts> & { archived?: boolean },
 ): Promise<Artifact> {
-  const artifact = await requireArtifact(deps.store, artifactId);
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'edit');
   const now = deps.clock.now().toISOString();
   let archivedAt = artifact.archivedAt;
   if (input.archived === true && archivedAt === null) archivedAt = now;
@@ -153,9 +188,32 @@ export async function updateArtifact(
   return updated;
 }
 
-export async function artifactDetails(deps: AdminDeps, artifactId: string): Promise<ArtifactDetails> {
+/**
+ * Admins hand an artifact to another internal address. The previous owner stays a member with
+ * every right a member can have, so nobody loses access by surprise.
+ */
+export async function changeOwner(deps: AdminDeps, principal: Principal, artifactId: string, email: string): Promise<Artifact> {
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'manageMembers');
+  if (!isAdmin(principal)) throw new ShareError('forbidden', 'only admins change the owner');
+  const owner = normalizeEmail(email);
+  if (!isValidEmail(owner)) throw new ShareError('invalid', 'invalid e-mail address');
+  if (owner === artifact.ownerEmail) return artifact;
+  const now = deps.clock.now().toISOString();
+  const previous = { email: artifact.ownerEmail, access: 'edit' as const, canShare: true, addedAt: now, addedBy: principal.email };
+  const updated: Artifact = {
+    ...artifact,
+    ownerEmail: owner,
+    members: [...artifact.members.filter((item) => item.email !== owner && item.email !== artifact.ownerEmail), previous],
+    updatedAt: now,
+    updatedBy: principal.email,
+  };
+  await deps.store.putArtifact(updated);
+  return updated;
+}
+
+export async function artifactDetails(deps: AdminDeps, principal: Principal, artifactId: string): Promise<ArtifactDetails> {
   const now = deps.clock.now();
-  const artifact = await requireArtifact(deps.store, artifactId);
+  const { artifact, access } = await requireAccess(deps.store, principal, artifactId, 'view');
   const grants = await deps.store.listGrantsByArtifact(artifactId);
   const views = (await deps.store.listViewsByArtifact(artifactId)).sort((a, b) => b.at.localeCompare(a.at));
   const invitations = (await deps.store.listInvitationsByArtifact(artifactId)).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
@@ -171,7 +229,7 @@ export async function artifactDetails(deps: AdminDeps, artifactId: string): Prom
     };
   });
   grantViews.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { artifact, grants: grantViews, views, invitations };
+  return { artifact, access, grants: grantViews, views, invitations };
 }
 
 /**
@@ -183,7 +241,7 @@ export async function artifactDetails(deps: AdminDeps, artifactId: string): Prom
 export async function grantAccess(
   deps: AdminDeps, principal: Principal, artifactId: string, input: { email: string; expiresAt: string | null },
 ): Promise<Grant> {
-  await requireArtifact(deps.store, artifactId);
+  await requireAccess(deps.store, principal, artifactId, 'share');
   const now = deps.clock.now();
   const email = normalizeEmail(input.email);
   if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
@@ -212,8 +270,9 @@ export async function grantAccess(
 }
 
 export async function changeExpiry(
-  deps: AdminDeps, artifactId: string, grantId: string, expiresAt: string | null,
+  deps: AdminDeps, principal: Principal, artifactId: string, grantId: string, expiresAt: string | null,
 ): Promise<Grant> {
+  await requireAccess(deps.store, principal, artifactId, 'share');
   const grant = await requireGrant(deps.store, artifactId, grantId);
   const now = deps.clock.now();
   if (grant.revokedAt !== null) throw new ShareError('invalid', 'grant is revoked');
@@ -225,6 +284,7 @@ export async function changeExpiry(
 
 /** Revocation is final; a new grant is needed to share again. */
 export async function revokeGrant(deps: AdminDeps, principal: Principal, artifactId: string, grantId: string): Promise<Grant> {
+  await requireAccess(deps.store, principal, artifactId, 'share');
   const grant = await requireGrant(deps.store, artifactId, grantId);
   if (grant.revokedAt !== null) return grant;
   const updated: Grant = { ...grant, revokedAt: deps.clock.now().toISOString(), revokedBy: principal.email };
@@ -239,6 +299,7 @@ export async function revokeGrant(deps: AdminDeps, principal: Principal, artifac
 export async function recordInvitation(
   deps: AdminDeps, principal: Principal, artifactId: string, grantId: string,
 ): Promise<Invitation> {
+  await requireAccess(deps.store, principal, artifactId, 'share');
   const grant = await requireGrant(deps.store, artifactId, grantId);
   if (grantStatus(grant, deps.clock.now()) !== 'active') throw new ShareError('invalid', 'grant is not active');
   const invitation: Invitation = {
@@ -253,11 +314,11 @@ export async function recordInvitation(
   return invitation;
 }
 
-/** Admins preview a variant through the same content host as guests, with their own ticket. */
+/** Internal people preview a variant through the same content host as guests, with their own ticket. */
 export async function previewTicket(
   deps: AdminDeps & { contentBaseUrl: string }, principal: Principal, artifactId: string, variant: VariantKey,
 ): Promise<string> {
-  const artifact = await requireArtifact(deps.store, artifactId);
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'view');
   if (!artifact.variants.some((item) => item.key === variant)) throw new ShareError('not_found', 'variant not found');
   const token = deps.ids.token();
   const expiresAt = new Date(deps.clock.now().getTime() + TICKET_LIFETIME_MS).toISOString();

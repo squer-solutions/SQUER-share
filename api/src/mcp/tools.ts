@@ -3,6 +3,7 @@ import { createArtifact, updateArtifact, variant } from '../contracts/schemas.js
 import { ShareError } from '../domain/errors.js';
 import type { Principal } from '../domain/types.js';
 import * as admin from '../services/admin.js';
+import * as trash from '../services/trash.js';
 
 /** Smaller than the portal's 25 MB: the file travels base64-encoded inside one JSON-RPC message. */
 export const MCP_MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -93,19 +94,24 @@ function fileBytes(input: z.output<typeof uploadInput>): Uint8Array {
 
 /**
  * Tools for internal people in Claude. They act with the person's own account and the same
- * services as the administration area. Existing grants can be changed and revoked here (S-23);
- * new grants come with an invitation, which is sent from the person's mailbox in the
- * administration area (S-16). Nothing is ever deleted; "delete" archives (S-21).
+ * services as the administration area, so the same rights apply (domain/access.ts): employees
+ * see and change only what they own or what was shared with them, admins everything. Existing
+ * grants can be changed and revoked here (S-23); new grants come with an invitation, which is
+ * sent from the person's mailbox in the administration area (S-16). "Delete" moves to the trash,
+ * restorable for 30 days (S-21).
  */
 export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'list_artifacts',
     title: 'List artifacts',
-    description: 'Lists all artifacts in SQUER Share with their versions, active grants and number of views.',
-    input: z.object({ includeArchived: z.boolean().default(false) }),
+    description: 'Lists the artifacts in SQUER Share the person may see (own ones, ones shared with them; admins all) with versions, owner, rights, active grants and number of views. Artifacts in the trash are not listed.',
+    input: z.object({
+      includeArchived: z.boolean().default(false),
+      filter: z.enum(['all', 'mine', 'shared']).default('all').describe('mine: owned by the person; shared: shared with the person'),
+    }),
     readOnly: true,
-    run: async (deps, _principal, input) => {
-      const items = await admin.listArtifacts(deps);
+    run: async (deps, principal, input) => {
+      const items = await admin.listArtifacts(deps, principal, input.filter);
       return items.filter((item) => input.includeArchived || item.archivedAt === null);
     },
   }),
@@ -115,7 +121,7 @@ export const TOOLS: readonly ToolSpec[] = [
     description: 'Shows one artifact: texts, versions, who it is shared with (status, expiry, views) and invitations.',
     input: z.object({ artifactId }),
     readOnly: true,
-    run: (deps, _principal, input) => admin.artifactDetails(deps, input.artifactId),
+    run: (deps, principal, input) => admin.artifactDetails(deps, principal, input.artifactId),
   }),
   tool({
     name: 'create_artifact',
@@ -128,7 +134,7 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'update_artifact',
     title: 'Change artifact',
-    description: 'Changes title or description (German, English). archived=true takes it offline for every recipient at once; archived=false restores it.',
+    description: 'Changes title or description (German, English). archived=true takes it offline for every recipient at once without deleting it; archived=false puts it online again. To delete, use delete_artifact.',
     input: updateArtifact.extend({ artifactId }),
     readOnly: false,
     run: (deps, principal, input) => {
@@ -147,7 +153,7 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'remove_version',
     title: 'Remove version',
-    description: 'Takes one version out of the artifact. The file stays stored, nothing is deleted.',
+    description: 'Takes one version out of the artifact. The file stays stored until the artifact is deleted for good.',
     input: z.object({ artifactId, variant: variantKey }),
     readOnly: false,
     run: (deps, principal, input) => admin.removeVariant(deps, principal, input.artifactId, input.variant),
@@ -158,7 +164,7 @@ export const TOOLS: readonly ToolSpec[] = [
     description: 'Changes how long one recipient can see an artifact: a number of days from now, a date, or unlimited. Takes effect at once. Revoked grants cannot be changed.',
     input: expiryInput,
     readOnly: false,
-    run: (deps, _principal, input) => admin.changeExpiry(deps, input.artifactId, input.grantId, expiryOf(input, deps.clock.now())),
+    run: (deps, principal, input) => admin.changeExpiry(deps, principal, input.artifactId, input.grantId, expiryOf(input, deps.clock.now())),
   }),
   tool({
     name: 'revoke_grant',
@@ -168,6 +174,31 @@ export const TOOLS: readonly ToolSpec[] = [
     readOnly: false,
     destructive: true,
     run: (deps, principal, input) => admin.revokeGrant(deps, principal, input.artifactId, input.grantId),
+  }),
+  tool({
+    name: 'delete_artifact',
+    title: 'Delete artifact',
+    description: 'Moves an artifact to the trash: recipients lose access at once. It can be restored for 30 days (restore_artifact), then it is deleted for good with all files, grants and views. Confirm with the person first.',
+    input: z.object({ artifactId }),
+    readOnly: false,
+    destructive: true,
+    run: (deps, principal, input) => trash.moveToTrash(deps, principal, input.artifactId),
+  }),
+  tool({
+    name: 'restore_artifact',
+    title: 'Restore artifact',
+    description: 'Takes an artifact out of the trash; existing grants apply again.',
+    input: z.object({ artifactId }),
+    readOnly: false,
+    run: (deps, principal, input) => trash.restoreFromTrash(deps, principal, input.artifactId),
+  }),
+  tool({
+    name: 'list_trash',
+    title: 'List trash',
+    description: 'Lists the artifacts in the trash the person may restore, with the date of final deletion (purgeAt).',
+    input: z.object({}),
+    readOnly: true,
+    run: (deps, principal) => trash.listTrash(deps, principal),
   }),
   tool({
     name: 'preview_link',

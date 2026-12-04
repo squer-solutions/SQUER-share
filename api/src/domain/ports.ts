@@ -24,6 +24,18 @@ export interface ShareStore {
   putTicket(ticket: ContentTicket): Promise<void>;
   getTicket(token: string): Promise<ContentTicket | undefined>;
 
+  /**
+   * Final deletion, only for artifacts whose time in the trash has passed (services/trash.ts).
+   * Each removes every record of one artifact in its table and is idempotent.
+   */
+  deleteArtifact(id: string): Promise<void>;
+  deleteGrantsByArtifact(artifactId: string): Promise<void>;
+  deleteViewsByArtifact(artifactId: string): Promise<void>;
+  deleteInvitationsByArtifact(artifactId: string): Promise<void>;
+  deleteTicketsByArtifact(artifactId: string): Promise<void>;
+  /** Every file of the artifact, with all earlier blob versions. */
+  deleteFiles(artifactId: string): Promise<void>;
+
   /** Overwrites the file of one variant; blob versioning keeps the earlier one. */
   putFile(artifactId: string, variant: VariantKey, file: StoredFile): Promise<void>;
   getFile(artifactId: string, variant: VariantKey): Promise<StoredFile | undefined>;

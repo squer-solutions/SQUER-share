@@ -16,10 +16,11 @@ function grant(overrides: Partial<Grant>): Grant {
 }
 
 describe('roles', () => {
-  it('gives share_admin only to the SQUER tenant with the app role', () => {
+  it('makes every SQUER account an employee and share_admin only with the app role', () => {
     const claims = [{ typ: 'tid', val: 'tenant-squer' }, { typ: 'roles', val: 'Share.Admin' }];
-    expect(rolesFor('aad', claims, config)).toEqual(['share_admin']);
-    expect(rolesFor('aad', [{ typ: 'tid', val: 'tenant-squer' }], config)).toEqual([]);
+    expect(rolesFor('aad', claims, config)).toEqual(['share_admin', 'employee']);
+    expect(rolesFor('aad', [{ typ: 'tid', val: 'tenant-squer' }], config)).toEqual(['employee']);
+    expect(rolesFor('aad', [{ typ: 'tid', val: 'tenant-squer' }, { typ: 'roles', val: 'Other.Role' }], config)).toEqual(['employee']);
     expect(rolesFor('aad', [{ typ: 'tid', val: 'other' }, { typ: 'roles', val: 'Share.Admin' }], config)).toEqual([]);
   });
 

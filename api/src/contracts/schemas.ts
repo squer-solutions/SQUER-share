@@ -41,3 +41,13 @@ export const createGrant = z.object({
 export const changeGrant = z.object({ expiresAt: isoDate.nullable() });
 
 export const id = z.uuid();
+
+export const listFilter = z.enum(['mine', 'shared', 'all']).default('all');
+
+export const member = z.object({
+  email: z.string().trim().min(3).max(254),
+  access: z.enum(['read', 'edit']),
+  canShare: z.boolean().default(false),
+});
+
+export const changeOwner = z.object({ email: z.string().trim().min(3).max(254) });

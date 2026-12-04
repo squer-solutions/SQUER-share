@@ -32,11 +32,11 @@
     { "route": "/.auth/login/twitter", "statusCode": 404 },
     { "route": "/.auth/login/aadb2c", "statusCode": 404 },
     { "route": "/api/content/*", "statusCode": 404 },
-    { "route": "/api/manage/*", "allowedRoles": ["share_admin"] },
-    { "route": "/admin", "allowedRoles": ["share_admin"] },
-    { "route": "/admin/*", "allowedRoles": ["share_admin"] },
+    { "route": "/api/manage/*", "allowedRoles": ["share_admin", "employee"] },
+    { "route": "/admin", "allowedRoles": ["share_admin", "employee"] },
+    { "route": "/admin/*", "allowedRoles": ["share_admin", "employee"] },
     { "route": "/api/me/*", "allowedRoles": ["guest"] },
-    { "route": "/mail-redirect.html", "allowedRoles": ["share_admin"] }
+    { "route": "/mail-redirect.html", "allowedRoles": ["share_admin", "employee"] }
   ],
   "responseOverrides": {
     "401": { "redirect": "/", "statusCode": 302 },

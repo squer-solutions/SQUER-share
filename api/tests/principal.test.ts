@@ -16,8 +16,12 @@ describe('principal', () => {
   it('never lets a role cross providers', () => {
     const external = parsePrincipal(header({ identityProvider: 'externalid', userId: 'u', userDetails: 'a@b.com', userRoles: ['share_admin'] }));
     expect(external?.roles).toEqual([]);
+    const externalEmployee = parsePrincipal(header({ identityProvider: 'externalid', userId: 'u', userDetails: 'a@b.com', userRoles: ['employee', 'guest'] }));
+    expect(externalEmployee?.roles).toEqual(['guest']);
     const internal = parsePrincipal(header({ identityProvider: 'aad', userId: 'u', userDetails: 'a@squer.io', userRoles: ['guest'] }));
     expect(internal?.roles).toEqual([]);
+    const staff = parsePrincipal(header({ identityProvider: 'aad', userId: 'u', userDetails: 'a@squer.io', userRoles: ['authenticated', 'employee', 'share_admin'] }));
+    expect(staff?.roles).toEqual(['employee', 'share_admin']);
   });
 
   it('rejects garbage and unknown providers', () => {
@@ -29,6 +33,8 @@ describe('principal', () => {
     const headers = { get: () => null };
     const env = { LOCAL_DEV: '1', LOCAL_DEV_PRINCIPAL: 'aad:dev@squer.io:share_admin' };
     expect(principalOf(headers, env)?.roles).toEqual(['share_admin']);
+    expect(principalOf(headers, { ...env, LOCAL_DEV_PRINCIPAL: 'aad:dev@squer.io:share_admin+employee' })?.roles)
+      .toEqual(['share_admin', 'employee']);
     expect(principalOf(headers, { ...env, WEBSITE_INSTANCE_ID: 'x' })).toBeUndefined();
   });
 });

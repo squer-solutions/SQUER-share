@@ -1,7 +1,12 @@
 /** Data of SQUER Share. All timestamps are ISO 8601 strings in UTC. */
 import type { VariantKey } from './variants.js';
 
-export type Role = 'share_admin' | 'guest';
+/**
+ * share_admin: SQUER account with the app role Share.Admin, sees and changes everything.
+ * employee: every account of the SQUER tenant; sees only what it owns or what was shared with it.
+ * guest: external, signed in through External ID; sees only what is granted to its address.
+ */
+export type Role = 'share_admin' | 'employee' | 'guest';
 
 /** Identity provider names as configured in web/staticwebapp.config.json. */
 export type Provider = 'aad' | 'externalid';
@@ -24,6 +29,20 @@ export interface ArtifactVariant {
   uploadedBy: string;
 }
 
+/** read: view details and preview. edit: also change texts and files, and move to the trash. */
+export type MemberAccess = 'read' | 'edit';
+
+/** An internal person an artifact is shared with inside SQUER. */
+export interface ArtifactMember {
+  /** Lower-case address; access arises only for a SQUER-tenant sign-in with exactly this address. */
+  email: string;
+  access: MemberAccess;
+  /** May share the artifact internally (at most with the own rights) and with externals. */
+  canShare: boolean;
+  addedAt: string;
+  addedBy: string;
+}
+
 export interface Artifact {
   id: string;
   /** German title and description; shown when no English text exists. */
@@ -38,7 +57,14 @@ export interface Artifact {
   createdBy: string;
   updatedAt: string;
   updatedBy: string;
+  /** Offline for externals, without deadline; reversible. */
   archivedAt: string | null;
+  /** Owner; has every right. Records written before owners existed read createdBy (store migration). */
+  ownerEmail: string;
+  members: ArtifactMember[];
+  /** In the trash: gone for externals at once, deleted for good 30 days later (domain/trash.ts). */
+  deletedAt: string | null;
+  deletedBy: string | null;
 }
 
 export interface Grant {

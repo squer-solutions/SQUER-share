@@ -12,7 +12,10 @@ import { isLocalDev } from './config.js';
 
 export const PRINCIPAL_HEADER = 'x-ms-client-principal';
 
-const KNOWN_ROLES: readonly Role[] = ['share_admin', 'guest'];
+const KNOWN_ROLES: readonly Role[] = ['share_admin', 'employee', 'guest'];
+
+/** A role only counts together with the provider it belongs to. */
+const ROLES_OF: Record<'aad' | 'externalid', readonly Role[]> = { aad: ['share_admin', 'employee'], externalid: ['guest'] };
 
 function isRole(value: unknown): value is Role {
   return typeof value === 'string' && (KNOWN_ROLES as readonly string[]).includes(value);
@@ -22,9 +25,8 @@ function build(provider: string, userId: string, userDetails: string, roles: rea
   const parsedProvider = parseProvider(provider);
   const email = normalizeEmail(userDetails);
   if (!parsedProvider || userId === '' || !isValidEmail(email)) return undefined;
-  // A role only counts together with the provider it belongs to.
-  const allowed: Role = parsedProvider === 'aad' ? 'share_admin' : 'guest';
-  const own = roles.filter(isRole).filter((role) => role === allowed);
+  const allowed = ROLES_OF[parsedProvider];
+  const own = [...new Set(roles.filter(isRole).filter((role) => allowed.includes(role)))];
   return { id: userId, provider: parsedProvider, email, roles: own };
 }
 
@@ -44,11 +46,11 @@ export function parsePrincipal(headerValue: string | null | undefined): Principa
   return build(provider, userId, details, roles);
 }
 
-/** Local development only, e.g. LOCAL_DEV_PRINCIPAL=externalid:kunde@example.com:guest. */
+/** Local development only, e.g. LOCAL_DEV_PRINCIPAL=externalid:kunde@example.com:guest or aad:dev@squer.io:share_admin+employee. */
 function localPrincipal(env: NodeJS.ProcessEnv): Principal | undefined {
   if (!isLocalDev(env) || !env.LOCAL_DEV_PRINCIPAL) return undefined;
-  const [provider = '', email = '', role = ''] = env.LOCAL_DEV_PRINCIPAL.split(':');
-  return build(provider, `local-${email}`, email, [role]);
+  const [provider = '', email = '', roles = ''] = env.LOCAL_DEV_PRINCIPAL.split(':');
+  return build(provider, `local-${email}`, email, roles.split('+'));
 }
 
 export function principalOf(
