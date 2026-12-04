@@ -1,0 +1,100 @@
+import { ShareError } from '../domain/errors.js';
+import type { Principal } from '../domain/types.js';
+import { TOOLS, type ToolDeps } from './tools.js';
+
+/**
+ * The part of the Model Context Protocol this server speaks: Streamable HTTP without sessions,
+ * every POST carries one JSON-RPC message and gets one JSON answer. No server-initiated messages,
+ * no resources, no prompts; only tools.
+ */
+export const SUPPORTED_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'] as const;
+const LATEST = SUPPORTED_VERSIONS[0];
+
+export interface RpcRequest {
+  jsonrpc: '2.0';
+  id?: string | number | null;
+  method: string;
+  params?: Record<string, unknown>;
+}
+
+export type RpcResponse =
+  | { jsonrpc: '2.0'; id: string | number | null; result: unknown }
+  | { jsonrpc: '2.0'; id: string | number | null; error: { code: number; message: string } };
+
+export function parseRpc(body: unknown): RpcRequest | undefined {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return undefined;
+  if (!('jsonrpc' in body) || body.jsonrpc !== '2.0') return undefined;
+  if (!('method' in body) || typeof body.method !== 'string') return undefined;
+  const id = 'id' in body && (typeof body.id === 'string' || typeof body.id === 'number') ? body.id : undefined;
+  const params = 'params' in body && typeof body.params === 'object' && body.params !== null && !Array.isArray(body.params)
+    ? Object.fromEntries(Object.entries(body.params)) : undefined;
+  return { jsonrpc: '2.0', id, method: body.method, params };
+}
+
+function ok(id: string | number | null, result: unknown): RpcResponse {
+  return { jsonrpc: '2.0', id, result };
+}
+
+function fail(id: string | number | null, code: number, message: string): RpcResponse {
+  return { jsonrpc: '2.0', id, error: { code, message } };
+}
+
+const INSTRUCTIONS = [
+  'SQUER Share shares artifacts (HTML pages, PDFs, images) with external people by link.',
+  'Each artifact has up to four versions: de-desktop, de-mobile, en-desktop, en-mobile.',
+  'Recipients choose the language when opening; desktop or mobile follows their screen.',
+  'Existing grants can be changed or revoked here; new recipients are invited in the administration area of the portal, because the invitation is sent from the person\'s own mailbox.',
+].join(' ');
+
+async function callTool(deps: ToolDeps, principal: Principal, params: Record<string, unknown>): Promise<unknown> {
+  const name = typeof params.name === 'string' ? params.name : '';
+  const spec = TOOLS.find((item) => item.name === name);
+  if (!spec) throw new ShareError('not_found', `unknown tool ${name}`);
+  try {
+    const result = await spec.call(deps, principal, params.arguments);
+    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], isError: false };
+  } catch (error) {
+    if (!(error instanceof ShareError)) throw error;
+    return { content: [{ type: 'text', text: `${error.code}: ${error.message}` }], isError: true };
+  }
+}
+
+/** Answers one message; notifications (no id) get no answer. */
+export async function handleRpc(deps: ToolDeps, principal: Principal, request: RpcRequest): Promise<RpcResponse | undefined> {
+  if (request.id === undefined) return undefined;
+  const id = request.id;
+  const params = request.params ?? {};
+  switch (request.method) {
+    case 'initialize': {
+      const asked = typeof params.protocolVersion === 'string' ? params.protocolVersion : LATEST;
+      const version = (SUPPORTED_VERSIONS as readonly string[]).includes(asked) ? asked : LATEST;
+      return ok(id, {
+        protocolVersion: version,
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'squer-share', title: 'SQUER Share', version: '0.1.0' },
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case 'ping':
+      return ok(id, {});
+    case 'tools/list':
+      return ok(id, {
+        tools: TOOLS.map((spec) => ({
+          name: spec.name,
+          title: spec.title,
+          description: spec.description,
+          inputSchema: spec.inputSchema,
+          annotations: { readOnlyHint: spec.readOnly, destructiveHint: spec.destructive, openWorldHint: false },
+        })),
+      });
+    case 'tools/call':
+      try {
+        return ok(id, await callTool(deps, principal, params));
+      } catch (error) {
+        if (error instanceof ShareError) return fail(id, -32602, error.message);
+        throw error;
+      }
+    default:
+      return fail(id, -32601, 'method not found');
+  }
+}

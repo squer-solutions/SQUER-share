@@ -1,0 +1,139 @@
+/** Shapes of the API responses (api/src/services). */
+
+export type Language = 'de' | 'en';
+export type Device = 'desktop' | 'mobile';
+export type VariantKey = `${Language}-${Device}`;
+
+export interface GuestArtifact {
+  id: string;
+  title: string;
+  description: string;
+  titleEn: string;
+  descriptionEn: string;
+  variants: VariantKey[];
+  updatedAt: string;
+  expiresAt: string | null;
+}
+
+export interface OpenedArtifact {
+  id: string;
+  title: string;
+  titleEn: string;
+  variant: VariantKey;
+  variants: VariantKey[];
+  contentType: string;
+  contentUrl: string;
+  ticketExpiresAt: string;
+}
+
+export interface ArtifactVariant {
+  key: VariantKey;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  uploadedBy: string;
+}
+
+export interface Artifact {
+  id: string;
+  title: string;
+  description: string;
+  titleEn: string;
+  descriptionEn: string;
+  variants: ArtifactVariant[];
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  archivedAt: string | null;
+}
+
+export interface ArtifactSummary extends Artifact {
+  activeGrants: number;
+  views: number;
+}
+
+export type GrantStatus = 'active' | 'expired' | 'revoked';
+
+export interface GrantView {
+  id: string;
+  artifactId: string;
+  email: string;
+  expiresAt: string | null;
+  createdAt: string;
+  createdBy: string;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  status: GrantStatus;
+  views: number;
+  lastViewAt: string | null;
+  lastInvitationAt: string | null;
+}
+
+export interface Grant {
+  id: string;
+  artifactId: string;
+  email: string;
+  expiresAt: string | null;
+}
+
+export interface ViewEvent {
+  id: string;
+  grantId: string;
+  variant: VariantKey;
+  email: string;
+  at: string;
+}
+
+export interface ArtifactDetails {
+  artifact: Artifact;
+  grants: GrantView[];
+  views: ViewEvent[];
+}
+
+export interface ExternalAccess {
+  artifactId: string;
+  artifactTitle: string;
+  archived: boolean;
+  grantId: string;
+  status: GrantStatus;
+  expiresAt: string | null;
+  grantedBy: string;
+  grantedAt: string;
+  views: number;
+  lastViewAt: string | null;
+  lastInvitationAt: string | null;
+}
+
+export interface ExternalPerson {
+  email: string;
+  activeCount: number;
+  lastViewAt: string | null;
+  access: ExternalAccess[];
+}
+
+export interface InternalActivity {
+  artifactId: string;
+  artifactTitle: string;
+  archived: boolean;
+  created: boolean;
+  grantsGiven: number;
+  activeGrantsGiven: number;
+  invitationsSent: number;
+}
+
+export interface InternalPerson {
+  email: string;
+  artifactsCreated: number;
+  activeGrantsGiven: number;
+  invitationsSent: number;
+  lastActivityAt: string | null;
+  activities: InternalActivity[];
+}
+
+export interface Me {
+  provider: string;
+  email: string;
+  roles: string[];
+}

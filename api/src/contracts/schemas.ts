@@ -1,0 +1,43 @@
+import { z } from 'zod';
+
+const isoDate = z.string().max(40).refine((value) => Number.isFinite(Date.parse(value)), 'not a date');
+
+export const claim = z.object({ typ: z.string().max(512), val: z.string().max(4096) });
+
+/** Body that Static Web Apps posts to the rolesSource after sign-in. */
+export const rolesRequest = z.object({
+  identityProvider: z.string().max(64),
+  claims: z.array(claim).max(500).optional(),
+});
+
+export const createArtifact = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2000).default(''),
+  titleEn: z.string().trim().max(200).default(''),
+  descriptionEn: z.string().trim().max(2000).default(''),
+});
+
+export const updateArtifact = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().trim().max(2000).optional(),
+  titleEn: z.string().trim().max(200).optional(),
+  descriptionEn: z.string().trim().max(2000).optional(),
+  archived: z.boolean().optional(),
+});
+
+export const variant = z.enum(['de-desktop', 'de-mobile', 'en-desktop', 'en-mobile']);
+
+/** What the viewer asks for; the API picks the best available variant. */
+export const openRequest = z.object({
+  language: z.enum(['de', 'en']).default('de'),
+  device: z.enum(['desktop', 'mobile']).default('desktop'),
+});
+
+export const createGrant = z.object({
+  email: z.string().trim().min(3).max(254),
+  expiresAt: isoDate.nullable(),
+});
+
+export const changeGrant = z.object({ expiresAt: isoDate.nullable() });
+
+export const id = z.uuid();

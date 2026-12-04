@@ -1,0 +1,67 @@
+---
+name: squer-share-export
+description: Exportiert ein in Claude erstelltes Artefakt (HTML- oder React-Artefakt, Seite, Pitch, Angebot, Diagramm) für SQUER Share, das Portal, über das SQUER Inhalte per Link mit Kunden und anderen Externen teilt. Erstellt bis zu vier eigenständige Dateien, Deutsch und Englisch, jeweils für Desktop und Handy, die im Portal genau so aussehen wie das Artefakt in Claude, prüft sie und lädt sie auf Wunsch über den Connector „SQUER Share“ hoch. Verwenden, sobald jemand ein Artefakt teilen, für Kunden exportieren, „für SQUER Share“ oder „als Link statt PDF“ aufbereiten oder in Deutsch/Englisch bzw. für Handy/Desktop ausgeben möchte.
+---
+
+# SQUER Share – Artefakt exportieren
+
+SQUER Share zeigt jede Datei **als eigene Seite im ganzen Browserfenster**, nicht eingebettet in die Oberfläche des Portals. Das Design des Artefakts bleibt also genau so, wie es in Claude erstellt wurde, und hat mit dem Design des Portals nichts zu tun. Der Empfänger wählt beim Öffnen die Sprache (wenn es beide gibt); ob er die Desktop- oder die Handy-Fassung bekommt, ergibt sich aus seinem Bildschirm (bis 640 px Breite: Handy). Fehlt die passende Ansicht, bekommt er die andere Ansicht derselben Sprache.
+
+Deine Aufgabe: aus dem Artefakt im Gespräch die Dateien für das Portal erstellen, prüfen und übergeben.
+
+## 1. Klären, nur was fehlt
+
+- **Welches Artefakt?** Standard: das zuletzt erstellte oder genannte.
+- **Sprachen:** Standard Deutsch und Englisch. Nur eine, wenn die Person das sagt.
+- **Ansichten:** Standard Desktop und Handy. Nur eine, wenn die Person das sagt (z. B. ein PDF-Angebot nur Desktop).
+
+Frage nicht nach, was sich aus dem Gespräch ergibt. Ändere keine Inhalte, Aussagen, Zahlen oder Namen; füge nichts hinzu, was nicht im Artefakt stand. Fällt dir etwas auf, das nicht für Externe bestimmt wirkt (interne Notizen, Preise eines anderen Kunden, Namen), weise darauf hin, bevor du exportierst.
+
+## 2. Vier Dateien, ein Design
+
+Je Kombination eine **eigenständige Datei**: `<kurzname>.de-desktop.html`, `<kurzname>.de-mobile.html`, `<kurzname>.en-desktop.html`, `<kurzname>.en-mobile.html`. `<kurzname>` in Kleinbuchstaben mit Bindestrichen, z. B. `pitch-plattform-modernisierung`. Das Portal erkennt die Fassung am Dateinamen; halte dich genau daran.
+
+- **Gleiches Design in allen vier**: Farben, Schriften, Bilder, Bildsprache, Animationen wie im Artefakt.
+- **Gleicher Inhalt in allen vier**: Die Handy-Fassung ordnet um, kürzt aber keine Aussagen. Die englische Fassung ist eine vollständige, natürliche Übersetzung (kein Wort-für-Wort), mit englischen Zahlen- und Datumsformaten; Eigennamen, Produktnamen und Zitate bleiben.
+- **Keine Umschaltung in der Datei**: keine Sprachauswahl, keine Erkennung des Geräts. Das macht das Portal.
+
+**Desktop** (für 1280–1920 px Breite): Inhalt nutzt die Breite sinnvoll; was im schmalen Artefakt-Fenster von Claude gut aussah, wird auf breiten Bildschirmen mittig mit `max-width` gesetzt statt gestreckt. Kein waagrechtes Scrollen ab 1024 px.
+
+**Handy** (für 360–430 px Breite, Bezug 390 × 844): eine Spalte; Tabellen werden zu Karten oder sind einzeln waagrecht scrollbar; Schrift mindestens 16 px; Tippflächen mindestens 44 px; nichts, was nur mit Hover funktioniert; keine festen Breiten über 430 px; kein waagrechtes Scrollen der Seite. Diagramme so umbauen, dass sie auf 390 px lesbar sind (weniger Beschriftung, hochkant).
+
+## 3. Technische Regeln des Portals
+
+Das Portal liefert HTML in einer Sandbox mit eigener, leerer Herkunft aus. Was dagegen verstößt, funktioniert dort **nicht**, auch wenn es in Claude ging:
+
+1. **Vollständiges Dokument:** `<!doctype html>`, `<html lang="de">` bzw. `lang="en"`, `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, ein aussagekräftiger `<title>` in der Sprache der Datei.
+2. **Ganzes Fenster:** `html, body { margin: 0; min-height: 100%; }`; nichts darf sich auf die Höhe des Artefakt-Rahmens von Claude verlassen. Hintergrundfarbe auf `body` setzen.
+3. **Skripte, Styles und Schriften nur inline oder von diesen Hosts**, immer mit **exakter Version** in der URL: `cdnjs.cloudflare.com`, `cdn.jsdelivr.net`, `unpkg.com`, `cdn.tailwindcss.com`, `code.jquery.com`, `fonts.googleapis.com`, `fonts.gstatic.com`.
+4. **Keine Netzwerkzugriffe:** kein `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`. Daten gehören als JSON in ein `<script>` in die Datei.
+5. **Kein Speicher:** kein `localStorage`, `sessionStorage`, `indexedDB`, keine Cookies. Zustand nur im Arbeitsspeicher der Seite.
+6. **Keine Claude-Funktionen:** kein `window.claude`, keine Aufrufe von Anthropic oder anderen KI-Diensten, keine Artefakt-Fähigkeiten (Datenbank, Kommentare, Dateien).
+7. **Bilder** als `data:`-URI einbetten (Logos, Fotos, Icons). Externe `https:`-Bilder gehen, können aber verschwinden; nur nutzen, wenn die Person es will.
+8. **Formulare** senden nichts ab. Links nach außen mit `target="_blank" rel="noopener"`.
+9. **Größe:** höchstens 25 MB je Datei; für das Hochladen über den Connector höchstens 8 MB. Große Fotos vorher verkleinern (z. B. WebP, 1600 px Breite).
+
+**React-Artefakte** (`.jsx`) werden zu einer HTML-Datei: React und ReactDOM 18 als UMD-Build von cdnjs, den Code in `<script type="text/babel" data-presets="react">` mit Babel Standalone von cdnjs, Tailwind über `https://cdn.tailwindcss.com/3.4.17`. Für Bibliotheken (Icons, Diagramme) den UMD-Build mit exakter Version von einem erlaubten Host verwenden und prüfen, dass die URL existiert; gibt es keinen, das Element mit SVG oder reinem HTML/CSS im selben Aussehen nachbauen. shadcn/ui-Komponenten mit Tailwind im selben Aussehen nachbauen. `import`-Zeilen entfernen und auf die globalen Objekte umstellen (`React`, `ReactDOM.createRoot`).
+
+**PDF oder Bild** statt HTML nur, wenn die Person es ausdrücklich will; dann gleiche Benennung (`<kurzname>.de-desktop.pdf`).
+
+## 4. Prüfen
+
+1. Lege die Dateien zusammen in einen Ordner und führe aus:
+   `python3 scripts/check_export.py <ordner>`
+   Behebe jeden **FEHLER**. **HINWEISE** prüfst du und behebst sie, wenn sie zutreffen.
+2. Wenn ein Browser verfügbar ist (z. B. Playwright), mache von jeder Datei einen Screenshot (Desktop 1440 × 900, Handy 390 × 844) und sieh sie dir an: gleiches Design wie das Artefakt? Nichts abgeschnitten, kein waagrechtes Scrollen, Text in der richtigen Sprache?
+
+## 5. Übergeben
+
+- Stelle die Dateien zum Herunterladen bereit.
+- Schlage **Titel und Beschreibung** für das Portal vor, Deutsch und Englisch (je ein Satz, für Externe verständlich).
+- Erkläre kurz: In der Verwaltung von SQUER Share das Artefakt öffnen oder anlegen, „Export aus Claude hochladen“ und alle Dateien auf einmal auswählen. Danach unter „Einladen“ die Empfänger einladen.
+
+**Mit Connector „SQUER Share“** (Werkzeuge `create_artifact`, `upload_version`, `preview_link` sind verfügbar): Biete an, direkt hochzuladen. Erst nach dem Ja der Person:
+1. Neues Artefakt mit `create_artifact` (Titel und Beschreibung DE/EN) oder ein bestehendes mit `list_artifacts` finden und die Person bestätigen lassen, welches.
+2. Jede Datei mit `upload_version` hochladen: `variant` aus dem Dateinamen, HTML als `text`, PDF und Bilder als `base64`.
+3. Mit `preview_link` je Fassung einen Link (10 Minuten gültig) geben, damit die Person prüft.
+Neue Empfänger lädt die Person in der Verwaltung des Portals ein, weil die Einladung aus dem eigenen Postfach gesendet wird. Bestehende Freigaben lassen sich über den Connector ändern (`change_grant_expiry`) oder widerrufen (`revoke_grant`, endgültig, nur nach ausdrücklicher Bestätigung).

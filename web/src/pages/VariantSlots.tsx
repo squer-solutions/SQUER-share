@@ -1,0 +1,51 @@
+import { useI18n, formatDateTime } from '../i18n/index.js';
+import type { Artifact, VariantKey } from '../lib/types.js';
+import { deviceOf, formatSize, languageOf, VARIANT_KEYS } from '../lib/variants.js';
+import { ACCEPT } from './AdminList.js';
+
+interface Props {
+  artifact: Artifact;
+  onUpload(key: VariantKey, file: File): void;
+  onPreview(key: VariantKey): void;
+  onRemove(key: VariantKey): void;
+}
+
+/** The four versions of an artifact: German and English, each for desktop and phone. */
+export function VariantSlots({ artifact, onUpload, onPreview, onRemove }: Props) {
+  const { t, language } = useI18n();
+  return (
+    <div className="variants">
+      {VARIANT_KEYS.map((key) => {
+        const variant = artifact.variants.find((item) => item.key === key);
+        const name = t('variant_label', { language: t(`lang_${languageOf(key)}`), device: t(`device_${deviceOf(key)}`) });
+        return (
+          <div key={key} className={variant ? 'slot filled' : 'slot'}>
+            <span className="eyebrow">{name}</span>
+            {variant ? (
+              <>
+                <strong className="slot-file">{variant.fileName}</strong>
+                <span className="small muted">
+                  {t('detailUploaded', { size: formatSize(variant.sizeBytes), date: formatDateTime(language, variant.uploadedAt), by: variant.uploadedBy })}
+                </span>
+              </>
+            ) : <span className="small muted">{t('detailEmptySlot')}</span>}
+            <div className="actions">
+              <label className={variant ? 'btn small' : 'btn small primary'}>
+                {variant ? t('detailReplace') : t('detailUpload')}
+                <input hidden type="file" accept={ACCEPT}
+                  onChange={(e) => { const file = e.target.files?.[0]; if (file) onUpload(key, file); e.target.value = ''; }} />
+              </label>
+              {variant && <button className="btn small" onClick={() => onPreview(key)}>{t('detailPreview')}</button>}
+              {variant && (
+                <button className="btn small ghost"
+                  onClick={() => { if (window.confirm(t('detailRemoveConfirm', { variant: name }))) onRemove(key); }}>
+                  {t('detailRemove')}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

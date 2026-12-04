@@ -1,0 +1,14 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "SHARE_STORE": "memory",
+    "LOCAL_DEV": "1",
+    "LOCAL_DEV_PRINCIPAL": "aad:dev@squer.io:share_admin",
+    "INTERNAL_TENANT_ID": "db875e60-f00f-4cf6-a89a-482b619b6d41",
+    "ADMIN_APP_ROLE": "Share.Admin",
+    "PORTAL_ORIGIN": "http://localhost:5173",
+    "CONTENT_BASE_URL": "http://localhost:7071"
+  }
+}

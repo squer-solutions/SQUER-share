@@ -1,0 +1,90 @@
+name: Deploy
+
+# Delivers API and web after a green CI on main. Changes no infrastructure, settings, rights or data;
+# those go only through infra/deploy.sh after the owner's yes. Skipped until the repository
+# variables of docs/02-BETRIEB.md §4 exist.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      FUNCTION_APP: ${{ vars.AZURE_FUNCTION_APP }}
+      STATIC_WEB_APP: ${{ vars.AZURE_STATIC_WEB_APP }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: '${{ github.event.workflow_run.head_sha }}' }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: Required variables
+        env:
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          EXTERNALID_WELL_KNOWN: ${{ vars.EXTERNALID_WELL_KNOWN }}
+          CONTENT_ORIGIN: ${{ vars.CONTENT_ORIGIN }}
+        run: |
+          for key in AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID RESOURCE_GROUP FUNCTION_APP STATIC_WEB_APP EXTERNALID_WELL_KNOWN CONTENT_ORIGIN; do
+            if [[ -z "${!key}" ]]; then echo "::error::Missing repository variable for $key"; exit 1; fi
+          done
+
+      - name: Build API package
+        working-directory: api
+        run: |
+          npm ci
+          npm run build
+          npm prune --omit=dev
+          zip -qr ../api.zip dist node_modules host.json package.json
+      - name: Build web
+        working-directory: web
+        env:
+          VITE_MAIL_CLIENT_ID: ${{ vars.MAIL_CLIENT_ID }}
+          VITE_INTERNAL_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: |
+          npm ci
+          npm run build
+      - name: Render Static Web Apps config
+        env:
+          INTERNAL_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          EXTERNALID_WELL_KNOWN: ${{ vars.EXTERNALID_WELL_KNOWN }}
+          CONTENT_ORIGIN: ${{ vars.CONTENT_ORIGIN }}
+        run: node scripts/render-swa-config.mjs web/staticwebapp.config.template.json web/dist/staticwebapp.config.json
+      - name: Install the pinned Static Web Apps client
+        run: npm install --global @azure/static-web-apps-cli@2.1.0 --no-audit --no-fund
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy API
+        run: az functionapp deployment source config-zip -g "$RESOURCE_GROUP" -n "$FUNCTION_APP" --src api.zip
+      - name: Deploy web
+        run: |
+          token="$(az staticwebapp secrets list -g "$RESOURCE_GROUP" -n "$STATIC_WEB_APP" --query properties.apiKey -o tsv)"
+          echo "::add-mask::$token"
+          swa deploy web/dist --env production --deployment-token "$token" --no-use-keychain
+      - name: Direct calls to the API are refused, the content host answers
+        run: bash scripts/check-direct-access.sh "$(az functionapp show -g "$RESOURCE_GROUP" -n "$FUNCTION_APP" --query defaultHostName -o tsv)"
+      - name: End the Azure session
+        if: always()
+        run: az logout || true

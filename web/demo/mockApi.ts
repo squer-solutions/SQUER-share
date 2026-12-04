@@ -1,0 +1,188 @@
+// Demo only: answers /.auth/me and /api/* in the browser with the real services of the API
+// (api/src/services) on the in-memory store. No network request leaves the page.
+import type { Clock, Ids } from '../../api/src/domain/ports.js';
+import type { Principal } from '../../api/src/domain/types.js';
+import { ShareError } from '../../api/src/domain/errors.js';
+import * as admin from '../../api/src/services/admin.js';
+import { fileForTicket } from '../../api/src/services/content.js';
+import { listForGuest, openArtifact } from '../../api/src/services/guest.js';
+import { externalOverview, internalOverview } from '../../api/src/services/overview.js';
+import { parseVariant } from '../../api/src/domain/variants.js';
+import { MemoryStore } from '../../api/src/store/memoryStore.js';
+import { diagramSvg, diagramSvgEn, offerHtml, pitchHtml } from './samples.js';
+
+export type DemoRole = 'anonymous' | 'guest' | 'admin';
+
+export const DEMO_ADMIN: Principal = { id: 'demo-admin', provider: 'aad', email: 'demo.admin@squer.io', roles: ['share_admin'] };
+export const DEMO_GUEST: Principal = { id: 'demo-guest', provider: 'externalid', email: 'maria.huber@example.com', roles: ['guest'] };
+const OTHER_ADMIN: Principal = { ...DEMO_ADMIN, email: 'demo.kollegin@squer.io' };
+
+const CONTENT_BASE = 'demo-content:';
+const store = new MemoryStore();
+const clock: Clock = { now: () => new Date() };
+const ids: Ids = {
+  id: () => crypto.randomUUID(),
+  token: () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
+};
+const deps = { store, clock, ids, contentBaseUrl: CONTENT_BASE };
+
+let role: DemoRole = 'anonymous';
+export function setRole(next: DemoRole): void { role = next; }
+export function getRole(): DemoRole { return role; }
+
+const DAY = 24 * 60 * 60 * 1000;
+const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+const encode = (text: string) => new TextEncoder().encode(text);
+
+async function seed(): Promise<void> {
+  const pitch = await admin.createArtifact(deps, DEMO_ADMIN, {
+    title: 'Pitch: Plattform-Modernisierung',
+    description: 'Unser Vorschlag in drei Phasen, als interaktive Seite.',
+    titleEn: 'Pitch: platform modernisation',
+    descriptionEn: 'Our proposal in three phases, as an interactive page.',
+  });
+  await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'de-desktop', 'pitch-de-desktop.html', encode(pitchHtml('de', false)));
+  await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'de-mobile', 'pitch-de-handy.html', encode(pitchHtml('de', true)));
+  await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-desktop', 'pitch-en-desktop.html', encode(pitchHtml('en', false)));
+  await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-mobile', 'pitch-en-mobile.html', encode(pitchHtml('en', true)));
+  const g1 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(30) });
+  const g2 = await admin.grantAccess(deps, OTHER_ADMIN, pitch.id, { email: 'thomas.berger@example.com', expiresAt: null });
+  const g3 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'alt.kontakt@example.com', expiresAt: null });
+  await admin.revokeGrant(deps, DEMO_ADMIN, pitch.id, g3.id);
+  await admin.recordInvitation(deps, DEMO_ADMIN, pitch.id, g1.id);
+  await admin.recordInvitation(deps, OTHER_ADMIN, pitch.id, g2.id);
+  await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(14) });
+  const seen = [
+    [g1, DEMO_GUEST.email, 'de-desktop', 26], [g1, DEMO_GUEST.email, 'de-mobile', 3], [g2, 'thomas.berger@example.com', 'en-desktop', 50],
+  ] as const;
+  for (const [grant, email, variant, hoursAgo] of seen) {
+    const at = new Date(Date.now() - hoursAgo * 3600 * 1000).toISOString();
+    await store.addView({ id: ids.id(), artifactId: pitch.id, grantId: grant.id, variant, email, at });
+  }
+
+  const offer = await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Angebot – Übersicht', description: 'Zusammenfassung des Angebots.' });
+  await admin.uploadFile(deps, OTHER_ADMIN, offer.id, 'de-desktop', 'angebot.html', encode(offerHtml));
+  const g4 = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: DEMO_GUEST.email, expiresAt: null });
+  await admin.recordInvitation(deps, OTHER_ADMIN, offer.id, g4.id);
+  const expired = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(1) });
+  await store.putGrant({ ...expired, expiresAt: new Date(Date.now() - 2 * DAY).toISOString() });
+
+  const diagram = await admin.createArtifact(deps, DEMO_ADMIN, {
+    title: 'Architekturskizze', description: 'Zielbild als Grafik.', titleEn: 'Architecture sketch', descriptionEn: 'Target picture as a graphic.',
+  });
+  await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'de-desktop', 'architektur.svg', encode(diagramSvg));
+  await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'en-desktop', 'architecture.svg', encode(diagramSvgEn));
+  const g5 = await admin.grantAccess(deps, DEMO_ADMIN, diagram.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(7) });
+  await admin.recordInvitation(deps, DEMO_ADMIN, diagram.id, g5.id);
+
+  const old = await admin.createArtifact(deps, DEMO_ADMIN, { title: 'Pitch 2025 (alte Fassung)', description: '' });
+  await admin.uploadFile(deps, DEMO_ADMIN, old.id, 'de-desktop', 'pitch-2025.html', encode(offerHtml));
+  await admin.grantAccess(deps, DEMO_ADMIN, old.id, { email: DEMO_GUEST.email, expiresAt: null });
+  await admin.updateArtifact(deps, DEMO_ADMIN, old.id, { archived: true });
+
+  await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Workshop-Unterlagen (Entwurf)', description: '' });
+}
+
+const ready = seed();
+
+function bytesToDataUrl(contentType: string, body: Uint8Array): string {
+  let binary = '';
+  for (const byte of body) binary += String.fromCharCode(byte);
+  return `data:${contentType.split(';')[0]};base64,${btoa(binary)}`;
+}
+
+/** The content host, played in the browser: ticket → data URL, through the real ticket check. */
+async function resolveContent(url: string): Promise<string> {
+  const file = await fileForTicket(store, clock, url.slice(`${CONTENT_BASE}/api/content/`.length));
+  return file ? bytesToDataUrl(file.contentType, file.body) : 'about:blank';
+}
+
+function principal(): Principal | null {
+  if (role === 'guest') return DEMO_GUEST;
+  if (role === 'admin') return DEMO_ADMIN;
+  return null;
+}
+
+function respond(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+async function readBody(init?: RequestInit): Promise<Record<string, unknown>> {
+  if (typeof init?.body !== 'string') return {};
+  const parsed: unknown = JSON.parse(init.body);
+  return typeof parsed === 'object' && parsed !== null ? (parsed as Record<string, unknown>) : {};
+}
+
+const str = (value: unknown) => (typeof value === 'string' ? value : '');
+// Matches the zod defaults of the real API; the demo skips the schema check.
+const expiry = (value: unknown) => (typeof value === 'string' ? value : null);
+
+async function route(method: string, url: URL, init?: RequestInit): Promise<Response> {
+  await ready;
+  const path = url.pathname;
+  const me = principal();
+  if (path === '/.auth/me') {
+    return respond(200, { clientPrincipal: me && { identityProvider: me.provider, userDetails: me.email, userRoles: ['authenticated', ...me.roles] } });
+  }
+  if (!me) return respond(401, { error: 'unauthenticated' });
+
+  if (path.startsWith('/api/me/')) {
+    if (!me.roles.includes('guest')) return respond(403, { error: 'forbidden' });
+    if (path === '/api/me/artifacts') return respond(200, { items: await listForGuest(deps, me) });
+    const open = /^\/api\/me\/artifacts\/([^/]+)\/open$/.exec(path);
+    if (open?.[1]) {
+      const body = await readBody(init);
+      const language = body.language === 'en' ? 'en' : 'de';
+      const device = body.device === 'mobile' ? 'mobile' : 'desktop';
+      const opened = await openArtifact(deps, me, open[1], { language, device });
+      return respond(200, { ...opened, contentUrl: await resolveContent(opened.contentUrl) });
+    }
+  }
+
+  if (path.startsWith('/api/admin/')) {
+    if (!me.roles.includes('share_admin')) return respond(403, { error: 'forbidden' });
+    const body = await readBody(init);
+    if (path === '/api/admin/overview/externals') return respond(200, { items: await externalOverview(store, clock) });
+    if (path === '/api/admin/overview/internals') return respond(200, { items: await internalOverview(store, clock) });
+    if (path === '/api/admin/artifacts') {
+      if (method === 'GET') return respond(200, { items: await admin.listArtifacts(deps) });
+      return respond(201, await admin.createArtifact(deps, me, {
+        title: str(body.title), description: str(body.description), titleEn: str(body.titleEn), descriptionEn: str(body.descriptionEn),
+      }));
+    }
+    const parts = path.replace('/api/admin/artifacts/', '').split('/');
+    const [id = '', sub, grantId, tail] = parts;
+    if (parts.length === 1) {
+      if (method === 'GET') return respond(200, await admin.artifactDetails(deps, id));
+      return respond(200, await admin.updateArtifact(deps, me, id, body));
+    }
+    const variant = parseVariant(sub === 'variants' ? grantId : url.searchParams.get('variant'));
+    if (sub === 'file' && init?.body instanceof Blob && variant) {
+      const bytes = new Uint8Array(await init.body.arrayBuffer());
+      return respond(200, await admin.uploadFile(deps, me, id, variant, url.searchParams.get('name') ?? '', bytes));
+    }
+    if (sub === 'variants' && variant) return respond(200, await admin.removeVariant(deps, me, id, variant));
+    if (sub === 'preview' && variant) {
+      return respond(200, { contentUrl: await resolveContent(await admin.previewTicket(deps, me, id, variant)) });
+    }
+    if (sub === 'grants' && !grantId) {
+      return respond(201, await admin.grantAccess(deps, me, id, { email: str(body.email), expiresAt: expiry(body.expiresAt) }));
+    }
+    if (sub === 'grants' && grantId && tail === 'invitations') return respond(201, await admin.recordInvitation(deps, me, id, grantId));
+    if (sub === 'grants' && grantId && method === 'DELETE') return respond(200, await admin.revokeGrant(deps, me, id, grantId));
+    if (sub === 'grants' && grantId) return respond(200, await admin.changeExpiry(deps, id, grantId, expiry(body.expiresAt)));
+  }
+  return respond(404, { error: 'not_found' });
+}
+
+export function installMockApi(): void {
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'https://demo.invalid');
+    try {
+      return await route((init?.method ?? 'GET').toUpperCase(), url, init);
+    } catch (error) {
+      if (error instanceof ShareError) return respond(error.code === 'not_found' ? 404 : 400, { error: error.code });
+      return respond(500, { error: 'internal' });
+    }
+  };
+}

@@ -1,0 +1,70 @@
+import type {
+  Artifact, ArtifactDetails, ArtifactSummary, Device, ExternalPerson, Grant, GuestArtifact, InternalPerson, Language, Me,
+  OpenedArtifact, VariantKey,
+} from './types.js';
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+async function call<T>(method: string, path: string, body?: unknown, raw?: Blob): Promise<T> {
+  const headers: Record<string, string> = {};
+  let payload: BodyInit | undefined;
+  if (raw) {
+    payload = raw;
+    headers['Content-Type'] = 'application/octet-stream';
+  } else if (body !== undefined) {
+    payload = JSON.stringify(body);
+    headers['Content-Type'] = 'application/json';
+  }
+  const response = await fetch(path, { method, headers, body: payload, credentials: 'same-origin' });
+  if (!response.ok) throw new ApiError(response.status, `${method} ${path} failed`);
+  return (await response.json()) as T;
+}
+
+/** Signed-in user from the Static Web Apps auth endpoint; null when nobody is signed in. */
+export async function fetchMe(): Promise<Me | null> {
+  const response = await fetch('/.auth/me', { credentials: 'same-origin' });
+  if (!response.ok) return null;
+  const data = (await response.json()) as { clientPrincipal: null | { identityProvider: string; userDetails: string; userRoles: string[] } };
+  const principal = data.clientPrincipal;
+  if (!principal) return null;
+  return { provider: principal.identityProvider, email: principal.userDetails.toLowerCase(), roles: principal.userRoles };
+}
+
+export const guestApi = {
+  list: () => call<{ items: GuestArtifact[] }>('GET', '/api/me/artifacts').then((data) => data.items),
+  open: (id: string, language: Language, device: Device) =>
+    call<OpenedArtifact>('POST', `/api/me/artifacts/${encodeURIComponent(id)}/open`, { language, device }),
+};
+
+const base = (id: string) => `/api/admin/artifacts/${encodeURIComponent(id)}`;
+
+export interface ArtifactTexts {
+  title: string;
+  description: string;
+  titleEn: string;
+  descriptionEn: string;
+}
+
+export const adminApi = {
+  list: () => call<{ items: ArtifactSummary[] }>('GET', '/api/admin/artifacts').then((data) => data.items),
+  create: (texts: ArtifactTexts) => call<Artifact>('POST', '/api/admin/artifacts', texts),
+  details: (id: string) => call<ArtifactDetails>('GET', base(id)),
+  update: (id: string, input: Partial<ArtifactTexts> & { archived?: boolean }) => call<Artifact>('PATCH', base(id), input),
+  upload: (id: string, variant: VariantKey, file: File) =>
+    call<Artifact>('PUT', `${base(id)}/file?variant=${variant}&name=${encodeURIComponent(file.name)}`, undefined, file),
+  removeVariant: (id: string, variant: VariantKey) => call<Artifact>('DELETE', `${base(id)}/variants/${variant}`),
+  preview: (id: string, variant: VariantKey) => call<{ contentUrl: string }>('POST', `${base(id)}/preview?variant=${variant}`),
+  grant: (id: string, email: string, expiresAt: string | null) =>
+    call<Grant>('POST', `${base(id)}/grants`, { email, expiresAt }),
+  changeExpiry: (id: string, grantId: string, expiresAt: string | null) =>
+    call<Grant>('PATCH', `${base(id)}/grants/${encodeURIComponent(grantId)}`, { expiresAt }),
+  revoke: (id: string, grantId: string) => call<Grant>('DELETE', `${base(id)}/grants/${encodeURIComponent(grantId)}`),
+  recordInvitation: (id: string, grantId: string) =>
+    call<unknown>('POST', `${base(id)}/grants/${encodeURIComponent(grantId)}/invitations`),
+  externals: () => call<{ items: ExternalPerson[] }>('GET', '/api/admin/overview/externals').then((data) => data.items),
+  internals: () => call<{ items: InternalPerson[] }>('GET', '/api/admin/overview/internals').then((data) => data.items),
+};
