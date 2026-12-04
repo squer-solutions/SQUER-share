@@ -1,5 +1,5 @@
 import type { Access } from '../domain/access.js';
-import { TICKET_LIFETIME_MS } from '../domain/content.js';
+import { TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import type { Principal } from '../domain/types.js';
 import { pickVariant, type Device, type Language } from '../domain/variants.js';
@@ -27,8 +27,8 @@ export async function openForInternal(
   if (!variant) throw new ShareError('invalid', 'artifact has no file yet');
 
   const token = deps.ids.token();
-  const expiresAt = new Date(deps.clock.now().getTime() + TICKET_LIFETIME_MS).toISOString();
-  await deps.store.putTicket({ token, artifactId, purpose: 'preview', variant: variant.key, email: principal.email, expiresAt });
+  const expiresAt = new Date(deps.clock.now().getTime() + TICKET_REDEEM_WINDOW_MS).toISOString();
+  await deps.store.putTicket({ token, artifactId, purpose: 'preview', variant: variant.key, email: principal.email, expiresAt, firstUsedAt: null });
   return {
     id: artifact.id,
     title: artifact.title,
