@@ -8,7 +8,9 @@ targetScope = 'resourceGroup'
 param location string = resourceGroup().location
 param functionAppName string
 param staticWebAppName string
-param repository string = 'squer-solutions/SQUER-share'
+// The organization squer-solutions uses a customized OIDC subject with the immutable IDs of
+// organization and repository (owner@id/repo@id). Entra compares the subject exactly.
+param repository string = 'squer-solutions@52717572/SQUER-share@1483825080'
 
 var roles = {
   websiteContributor: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'de139f84-1756-47ae-9be6-808fbbe84772')

@@ -48,6 +48,6 @@ test('secrets are only Key Vault references', () => {
 
 test('the CD identity is bound to the production environment of this repository', () => {
   assert.match(cd, /subject: 'repo:\$\{repository\}:environment:production'/);
-  assert.match(cd, /repository string = 'squer-solutions\/SQUER-share'/);
+  assert.match(cd, /repository string = 'squer-solutions@52717572\/SQUER-share@1483825080'/);
   assert.doesNotMatch(cd, /scope: resourceGroup\(\)/);
 });
