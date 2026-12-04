@@ -86,6 +86,8 @@ def check_html(name: str, lang: str, device: str, text: str, report: Report) -> 
             report.note(name, f"URL ohne exakte Version: {url}")
     if re.search(r"<form\b[^>]*\baction\s*=", text, re.I):
         report.note(name, "Formular mit action – im Portal wird nichts abgesendet")
+    if re.search(r"<iframe\b[^>]*\bsrc\s*=\s*[\"']https?:", text, re.I):
+        report.error(name, "eingebettete fremde Seite (<iframe>) wird im Portal blockiert; Vorschaubild mit Link verwenden")
     if re.search(r"<img\b[^>]*\bsrc\s*=\s*[\"']https?:", text, re.I):
         report.note(name, "externe Bilder können verschwinden; besser als data:-URI einbetten")
     if device == "mobile":

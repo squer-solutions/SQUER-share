@@ -34,10 +34,10 @@ class CheckExport(unittest.TestCase):
 
     def test_breaks_of_the_sandbox_are_errors(self):
         bad = page("de", "<script>fetch('/x'); localStorage.setItem('a','b'); window.claude.complete('x')</script>"
-                         '<script src="https://evil.example/x.js"></script><link href="styles.css" rel="stylesheet">')
+                         '<iframe src="https://www.youtube.com/embed/x"></iframe><script src="https://evil.example/x.js"></script><link href="styles.css" rel="stylesheet">')
         report = self.run_on({"pitch.de-desktop.html": bad})
         text = "\n".join(report.errors)
-        for word in ("fetch()", "localStorage", "window.claude", "evil.example", "styles.css"):
+        for word in ("fetch()", "localStorage", "window.claude", "evil.example", "styles.css", "<iframe>"):
             self.assertIn(word, text)
 
     def test_names_language_and_document(self):
