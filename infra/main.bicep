@@ -329,7 +329,8 @@ resource functionAuth 'Microsoft.Web/sites/config@2024-04-01' = {
     globalValidation: {
       requireAuthentication: true
       unauthenticatedClientAction: 'Return401'
-      excludedPaths: ['/api/content', '/api/mcp']
+      // Exact paths only match the path itself; the /* entries cover the ticket and the OAuth metadata.
+      excludedPaths: ['/api/content', '/api/content/*', '/api/mcp', '/api/mcp/*']
     }
     identityProviders: {
       azureStaticWebApps: {

@@ -84,7 +84,7 @@ jobs:
           echo "::add-mask::$token"
           swa deploy web/dist --env production --deployment-token "$token" --no-use-keychain
       - name: Direct calls to the API are refused, the content host answers
-        run: bash scripts/check-direct-access.sh "$(az functionapp show -g "$RESOURCE_GROUP" -n "$FUNCTION_APP" --query defaultHostName -o tsv)"
+        run: bash scripts/check-direct-access.sh "$(az functionapp show -g "$RESOURCE_GROUP" -n "$FUNCTION_APP" --query properties.defaultHostName -o tsv)"
       - name: End the Azure session
         if: always()
         run: az logout || true
