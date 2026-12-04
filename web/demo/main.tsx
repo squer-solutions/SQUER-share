@@ -6,7 +6,7 @@ import '../src/styles/fonts.css';
 import '../src/styles/tokens.css';
 import '../src/styles/app.css';
 import './demo.css';
-import { DEMO_ADMIN, DEMO_GUEST, getRole, installMockApi, setRole, type DemoRole } from './mockApi.js';
+import { DEMO_ADMIN, DEMO_EMPLOYEE, DEMO_GUEST, getRole, installMockApi, setRole, type DemoRole } from './mockApi.js';
 import { navigate } from './router.js';
 
 installMockApi();
@@ -14,7 +14,8 @@ installMockApi();
 const VIEWS: { role: DemoRole; label: string; start: string }[] = [
   { role: 'anonymous', label: 'Nicht angemeldet (Landeseite)', start: '/' },
   { role: 'guest', label: `Extern: ${DEMO_GUEST.email}`, start: '/' },
-  { role: 'admin', label: `Intern (Verwaltung): ${DEMO_ADMIN.email}`, start: '/admin' },
+  { role: 'employee', label: `Mitarbeiterin: ${DEMO_EMPLOYEE.email}`, start: '/admin' },
+  { role: 'admin', label: `Admin: ${DEMO_ADMIN.email}`, start: '/admin' },
 ];
 
 function Demo() {
@@ -34,7 +35,7 @@ function Demo() {
       if (!href.startsWith('/.auth/')) return;
       event.preventDefault();
       if (href.startsWith('/.auth/login/externalid')) switchTo('guest');
-      else if (href.startsWith('/.auth/login/aad')) switchTo('admin');
+      else if (href.startsWith('/.auth/login/aad')) switchTo('employee');
       else switchTo('anonymous');
     };
     document.addEventListener('click', onClick, true);

@@ -4,7 +4,10 @@ import { adminApi } from '../lib/api.js';
 import { navigate } from '../lib/router.js';
 import type { InternalPerson } from '../lib/types.js';
 
-/** Who at SQUER published what: one row per person, their artifacts on demand. */
+/**
+ * Who at SQUER published and shared what, inside and outside: one row per person, their artifacts
+ * on demand. Employees see only artifacts they may see; admins all.
+ */
 export function Internals() {
   const { t, language } = useI18n();
   const [items, setItems] = useState<InternalPerson[] | null>(null);
@@ -45,8 +48,12 @@ export function Internals() {
                     <tr key={item.artifactId} className="sub clickable" onClick={() => navigate(`/admin/a/${item.artifactId}`)}>
                       <td>
                         {item.artifactTitle}{' '}
-                        <span className="tag brand">{item.created ? t('intCreatedTag') : t('intSharedTag')}</span>{' '}
+                        {item.owner && <span className="tag brand">{t('membersOwner')}</span>}{' '}
+                        {!item.owner && item.created && <span className="tag brand">{t('intCreatedTag')}</span>}{' '}
+                        {item.memberAccess && <span className="tag">{t('intMemberTag', { access: t(`memberAccess_${item.memberAccess}`) })}</span>}{' '}
+                        {item.grantsGiven > 0 && <span className="tag">{t('intSharedTag')}</span>}{' '}
                         {item.archived && <span className="tag">{t('adminArchived')}</span>}
+                        {item.deleted && <span className="tag revoked">{t('trashTag')}</span>}
                       </td>
                       <td />
                       <td className="num">{item.activeGrantsGiven}</td>

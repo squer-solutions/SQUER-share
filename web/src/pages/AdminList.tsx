@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { formatDate, useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
 import { navigate } from '../lib/router.js';
-import type { ArtifactSummary, Device, Language } from '../lib/types.js';
+import type { ArtifactSummary, Device, Language, ListFilter } from '../lib/types.js';
 import { DEVICES, LANGUAGES, variantKey } from '../lib/variants.js';
 import { VariantTags } from './VariantTags.js';
 
@@ -67,29 +67,47 @@ function NewArtifact() {
   );
 }
 
-export function AdminList() {
+/** Employees choose between their own artifacts and those shared with them; admins also see all. */
+function filtersFor(admin: boolean): ListFilter[] {
+  return admin ? ['all', 'mine', 'shared'] : ['mine', 'shared'];
+}
+
+export function AdminList({ admin }: { admin: boolean }) {
   const { t, language } = useI18n();
+  const [filter, setFilter] = useState<ListFilter>(admin ? 'all' : 'mine');
   const [items, setItems] = useState<ArtifactSummary[] | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    adminApi.list().then(setItems, () => setFailed(true));
-  }, []);
+    setItems(null);
+    adminApi.list(filter).then(setItems, () => setFailed(true));
+  }, [filter]);
 
   return (
     <main>
       <div className="page-head"><div><span className="eyebrow">{t('adminEyebrow')}</span><h1>{t('adminTitle')}</h1></div></div>
       <NewArtifact />
       <section className="panel">
+        <div className="row">
+          <span className="seg" role="group" aria-label={t('adminFilter')}>
+            {filtersFor(admin).map((item) => (
+              <button type="button" key={item} className={filter === item ? 'on' : ''} onClick={() => setFilter(item)}>
+                {t(`adminFilter_${item}`)}
+              </button>
+            ))}
+          </span>
+          <span className="spacer" />
+          <button className="btn small ghost" onClick={() => navigate('/admin/papierkorb')}>{t('navTrash')}</button>
+        </div>
         {failed && <p className="error">{t('error')}</p>}
         {!failed && !items && <p className="muted">{t('loading')}</p>}
-        {items?.length === 0 && <p className="muted">{t('adminEmpty')}</p>}
+        {items?.length === 0 && <p className="muted">{t(`adminEmpty_${filter}`)}</p>}
         {items && items.length > 0 && (
           <div className="tablewrap"><table>
             <thead>
               <tr>
                 <th>{t('adminColTitle')}</th><th>{t('adminColVariants')}</th><th className="num">{t('adminColGrants')}</th>
-                <th className="num">{t('adminColViews')}</th><th>{t('adminColUpdated')}</th><th>{t('adminColBy')}</th>
+                <th className="num">{t('adminColViews')}</th><th>{t('adminColUpdated')}</th><th>{t('adminColOwner')}</th>
               </tr>
             </thead>
             <tbody>
@@ -104,7 +122,11 @@ export function AdminList() {
                   <td className="num">{item.activeGrants}</td>
                   <td className="num">{item.views}</td>
                   <td>{formatDate(language, item.updatedAt)}</td>
-                  <td className="small muted">{item.createdBy}</td>
+                  <td className="small">
+                    <span className="muted">{item.ownerEmail}</span>{' '}
+                    {!admin && !item.access.owner && item.access.edit && <span className="tag brand">{t('memberAccess_edit')}</span>}
+                    {!admin && !item.access.owner && !item.access.edit && <span className="tag">{t('memberAccess_read')}</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>

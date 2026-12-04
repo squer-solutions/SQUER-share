@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { share as de } from '../src/i18n/de/share.js';
 import { share as en } from '../src/i18n/en/share.js';
-import { bodyToHtml, draftInvitation, expiryFrom } from '../src/lib/invitation.js';
+import { bodyToHtml, draftInvitation, draftMemberMail, draftMultiInvitation, expiryFrom } from '../src/lib/invitation.js';
 import { parseRoute } from '../src/lib/routes.js';
 import { detectDevice, languagesOf, localized, variantFromFileName } from '../src/lib/variants.js';
 
@@ -19,7 +19,38 @@ describe('router', () => {
     expect(parseRoute(`/admin/a/${ID}`)).toEqual({ page: 'adminArtifact', id: ID });
     expect(parseRoute('/admin/externe')).toEqual({ page: 'externals' });
     expect(parseRoute('/admin/interne')).toEqual({ page: 'internals' });
+    expect(parseRoute('/admin/papierkorb')).toEqual({ page: 'trash' });
     expect(parseRoute('/a/../admin')).toEqual({ page: 'unknown' });
+  });
+});
+
+describe('invitation to several artifacts', () => {
+  const OTHER = '1f8fad5b-d9cb-469f-a165-70867728950e';
+  const items = [
+    { title: 'Pitch', link: `https://share.squer.io/a/${ID}` },
+    { title: 'Angebot', link: `https://share.squer.io/a/${OTHER}` },
+  ];
+  const input = { items, email: 'kunde@example.com', expiresAt: null, sender: 'anna@squer.io' };
+
+  it('lists every artifact with its link in one mail', () => {
+    const german = draftMultiInvitation({ ...input, language: 'de' });
+    expect(german.subject).toContain('2');
+    for (const item of items) {
+      expect(german.body).toContain(item.title);
+      expect(german.body).toContain(item.link);
+    }
+    expect(draftMultiInvitation({ ...input, language: 'en', items: [items[0]!] }).subject).toContain('Pitch');
+  });
+
+  it('links every portal URL in the HTML body', () => {
+    const html = bodyToHtml(draftMultiInvitation({ ...input, language: 'en' }).body, items.map((item) => item.link));
+    for (const item of items) expect(html).toContain(`<a href="${item.link}">`);
+  });
+
+  it('drafts the note for an internal member with a link into the administration', () => {
+    const note = draftMemberMail({ language: 'de', title: 'Pitch', link: `https://share.squer.io/admin/a/${ID}`, rights: 'Lesen', sender: 'anna@squer.io' });
+    expect(note.body).toContain(`/admin/a/${ID}`);
+    expect(note.body).toContain('Lesen');
   });
 });
 
