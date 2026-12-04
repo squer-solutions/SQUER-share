@@ -8,7 +8,7 @@ targetScope = 'resourceGroup'
 param location string = resourceGroup().location
 param functionAppName string
 param staticWebAppName string
-param repository string = 'squer-solutions/squer-share'
+param repository string = 'squer-solutions/SQUER-share'
 
 var roles = {
   websiteContributor: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'de139f84-1756-47ae-9be6-808fbbe84772')
