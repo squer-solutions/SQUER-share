@@ -3,21 +3,20 @@ import { Logo } from './components/Logo.js';
 import { I18nContext, initialLanguage, translate, type I18n, type Language } from './i18n/index.js';
 import { fetchMe } from './lib/api.js';
 import { navigate, parseRoute, usePath, type Route } from './lib/router.js';
+import { movedPath } from './lib/routes.js';
 import { deviceOf, languageOf } from './lib/variants.js';
 import { isAdmin, isInternal, type Me } from './lib/types.js';
 import { AdminArtifact } from './pages/AdminArtifact.js';
 import { AdminList } from './pages/AdminList.js';
-import { Externals } from './pages/Externals.js';
 import { GuestList } from './pages/GuestList.js';
-import { Internals } from './pages/Internals.js';
 import { Login, NoAccess } from './pages/Login.js';
 import { Trash } from './pages/Trash.js';
+import { Users } from './pages/Users.js';
 import { Viewer } from './pages/Viewer.js';
 
 const ADMIN_NAV = [
   { path: '/admin', label: 'navArtifacts', pages: ['adminList', 'adminArtifact'] },
-  { path: '/admin/externe', label: 'navExternals', pages: ['externals'] },
-  { path: '/admin/interne', label: 'navInternals', pages: ['internals'] },
+  { path: '/admin/benutzer', label: 'navUsers', pages: ['users'] },
   { path: '/admin/papierkorb', label: 'navTrash', pages: ['trash'] },
 ] as const;
 
@@ -77,8 +76,7 @@ function Page({ me, route }: { me: Me; route: Route }) {
         initialLanguage={languageOf(route.variant)} initialDevice={deviceOf(route.variant)} />;
     }
     if (route.page === 'adminArtifact') return <AdminArtifact id={route.id} me={me} />;
-    if (route.page === 'externals') return <Externals me={me} />;
-    if (route.page === 'internals') return <Internals />;
+    if (route.page === 'users') return <Users me={me} kind={route.kind} />;
     if (route.page === 'trash') return <Trash />;
     return <AdminList admin={isAdmin(me)} />;
   }
@@ -89,7 +87,14 @@ function Page({ me, route }: { me: Me; route: Route }) {
 export function App() {
   const [language, setLanguageState] = useState<Language>(initialLanguage);
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const route = parseRoute(usePath());
+  const path = usePath();
+  const route = parseRoute(path);
+
+  // The former pages "Externe" and "Interne" are filters of the user list now; old links keep working.
+  useEffect(() => {
+    const moved = movedPath(path);
+    if (moved) navigate(moved);
+  }, [path]);
 
   const i18n = useMemo<I18n>(() => ({
     language,

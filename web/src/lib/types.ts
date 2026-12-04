@@ -128,15 +128,25 @@ export interface ArtifactDetails {
   views: ViewEvent[];
 }
 
-export interface ExternalAccess {
+/** Status of a person in the user list (api/src/domain/people.ts). */
+export type PersonStatus = 'active' | 'expiring' | 'expired' | 'revoked';
+
+interface ArtifactRef {
   artifactId: string;
   artifactTitle: string;
+  artifactTitleEn: string;
   archived: boolean;
   deleted: boolean;
+  ownerEmail: string;
+  /** The signed-in person may share this artifact: change and revoke grants, add members. */
   canShare: boolean;
+}
+
+export interface ExternalAccess extends ArtifactRef {
   grantId: string;
   status: GrantStatus;
   expiresAt: string | null;
+  expiresSoon: boolean;
   grantedBy: string;
   grantedAt: string;
   views: number;
@@ -144,33 +154,33 @@ export interface ExternalAccess {
   lastInvitationAt: string | null;
 }
 
-export interface ExternalPerson {
+export interface InternalAccess extends ArtifactRef {
+  role: 'owner' | MemberLevel;
+  addedBy: string | null;
+  addedAt: string | null;
+  /** The signed-in person may change the level of this member and remove them. */
+  canManage: boolean;
+}
+
+export type UserKind = 'external' | 'internal';
+
+/** One row of the page "Benutzer" (api/src/services/overview.ts). */
+export interface UserPerson {
+  kind: UserKind;
   email: string;
-  activeCount: number;
+  artifactCount: number;
+  sharedBy: string[];
   lastViewAt: string | null;
-  access: ExternalAccess[];
+  status: PersonStatus;
+  expiresSoonAt: string | null;
+  grants: ExternalAccess[];
+  memberships: InternalAccess[];
 }
 
-export interface InternalActivity {
-  artifactId: string;
-  artifactTitle: string;
-  archived: boolean;
-  deleted: boolean;
-  created: boolean;
-  owner: boolean;
-  memberLevel: MemberLevel | null;
-  grantsGiven: number;
-  activeGrantsGiven: number;
-  invitationsSent: number;
-}
-
-export interface InternalPerson {
-  email: string;
-  artifactsCreated: number;
-  activeGrantsGiven: number;
-  invitationsSent: number;
-  lastActivityAt: string | null;
-  activities: InternalActivity[];
+/** Answer of an action on all artifacts of one person (api/src/services/people.ts). */
+export interface BulkResult {
+  changed: number;
+  skipped: number;
 }
 
 export interface Me {
