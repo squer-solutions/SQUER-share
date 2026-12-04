@@ -10,7 +10,7 @@ const cd = readFileSync(new URL('../cd-identity.bicep', import.meta.url), 'utf8'
 test('only /api/content and /api/mcp bypass the Static Web App', () => {
   const excluded = /excludedPaths:\s*\[([^\]]*)\]/.exec(main);
   assert.ok(excluded, 'excludedPaths missing');
-  assert.equal(excluded[1].trim(), "'/api/content', '/api/mcp'");
+  assert.equal(excluded[1].trim(), "'/api/content', '/api/content/*', '/api/mcp', '/api/mcp/*'");
   assert.match(main, /requireAuthentication: true/);
   assert.match(main, /unauthenticatedClientAction: 'Return401'/);
 });
