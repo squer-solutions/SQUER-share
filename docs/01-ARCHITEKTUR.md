@@ -1,6 +1,6 @@
 # Architektur
 
-> **Status:** Gültig · Stand 04.12.2026 · Aufbau, Abläufe, Daten und Claude-Anbindung von SQUER Share.
+> **Status:** Gültig · Stand 05.12.2026 · Aufbau, Abläufe, Daten und Claude-Anbindung von SQUER Share.
 
 ## 1. Überblick
 
@@ -26,12 +26,12 @@ Alles liegt in einer eigenen Ressourcengruppe; es gibt keine Verbindung zum SQUE
 
 | Ordner | Inhalt |
 |---|---|
-| `api/src/domain` | reine Regeln: Rollen aus Claims, Rechte je Artefakt (`access.ts`, `accessOf`), Stufen der Mitglieder und Lesen älterer Einträge (`members.ts`), Frist des Papierkorbs (`trash.ts`), Gültigkeit von Freigaben, Wahl der Fassung (`variants.ts`), erlaubte Dateitypen, Header des Content-Hosts; `ports.ts` |
-| `api/src/services` | `guest.ts` (Liste, Öffnen mit Wahl der Fassung, Ticket und Aufruf), `viewer.ts` (Öffnen für Interne im Betrachter), `admin.ts` (Artefakte, Fassungen, Freigaben, Ablauf, Widerruf, Einladungsprotokoll, Vorschau, Besitz), `members.ts` (intern teilen), `trash.ts` (Papierkorb, endgültiges Löschen), `overview.ts` (Externe, Interne), `content.ts` (Ticket → Datei); jede Funktion prüft das Recht über `accessOf` |
+| `api/src/domain` | reine Regeln: Rollen aus Claims, Rechte je Artefakt (`access.ts`, `accessOf`, mit der Stufe im Workspace), Regeln für Workspaces und Ordnerbaum (`workspaces.ts`), Stufen der Mitglieder und Lesen älterer Einträge (`members.ts`), Frist des Papierkorbs (`trash.ts`), Gültigkeit von Freigaben, Wahl der Fassung (`variants.ts`), erlaubte Dateitypen, Header des Content-Hosts; `ports.ts` |
+| `api/src/services` | `guest.ts` (Liste, Öffnen mit Wahl der Fassung, Ticket und Aufruf), `viewer.ts` (Öffnen für Interne im Betrachter), `admin.ts` (Artefakte, Fassungen, Freigaben, Ablauf, Widerruf, Einladungsprotokoll, Vorschau, Besitz), `members.ts` (intern teilen), `workspaces.ts` (Workspaces, ihre Mitglieder, Ordner, Verschieben, Seitenleiste), `trash.ts` (Papierkorb, endgültiges Löschen), `overview.ts` (Externe, Interne), `content.ts` (Ticket → Datei); jede Funktion prüft das Recht über `accessOf` |
 | `api/src/store` | `azureStore.ts` (Tables und Blob mit verwalteter Identität), `memoryStore.ts` (Tests, lokal) |
 | `api/src/functions` | dünne HTTP-Routen unter `manage/…` (Azure Functions reserviert `admin`); Eingaben per zod (`api/src/contracts`); `mcp.ts` Endpunkt für Claude; `purge.ts` Timer für den Papierkorb |
 | `api/src/mcp` | MCP-Server: `protocol.ts` (JSON-RPC, Streamable HTTP ohne Sitzung), `tools.ts` (Werkzeuge auf den Services der Verwaltung); Token-Prüfung in `api/src/platform/mcpToken.ts` und `api/src/domain/mcpAuth.ts` |
-| `web/src` | React-Oberfläche; `pages/` Portal und Verwaltung, `pages/Viewer.tsx` der Betrachter für Externe und Interne (Artefakt im Rahmen, `pages/Frame.tsx`), `lib/login.ts` Ziel nach der Anmeldung, `lib/mail.ts` Versand über Graph, `i18n/` Texte DE/EN |
+| `web/src` | React-Oberfläche; `pages/` Portal und Verwaltung (Bereich „Artefakte“: `Sidebar.tsx`, `AdminList.tsx`, `ArtifactPreview.tsx`, `ArtifactEdit.tsx`, `ShareDialog.tsx`, `ArtifactHistory.tsx`), `lib/places.ts` Orte, Ordnerbaum und Status, `pages/Viewer.tsx` der Betrachter für Externe und Interne (Artefakt im Rahmen, `pages/Frame.tsx`), `lib/login.ts` Ziel nach der Anmeldung, `lib/mail.ts` Versand über Graph, `i18n/` Texte DE/EN |
 | `skill/squer-share-export` | Claude-Skill für den Export aus Claude in vier Fassungen, mit Prüfskript; `scripts/build-skill.sh` packt ihn als ZIP |
 | `web/staticwebapp.config.template.json` | Anmeldung, Routenrechte, CSP; `scripts/render-swa-config.mjs` setzt die Werte beim Ausliefern |
 | `web/demo/` | klickbare Demo: die echte Oberfläche mit den echten Services der API auf einem Speicher im Browser, ohne Netz; ersetzt nur Router, Mailversand und Portal-Adresse; der Content-Host wird im Browser nachgestellt. Nie Teil des Produktiv-Builds |
@@ -39,9 +39,13 @@ Alles liegt in einer eigenen Ressourcengruppe; es gibt keine Verbindung zum SQUE
 
 ## 3. Abläufe
 
-**Rollen und Rechte** ([S-25](03-ENTSCHEIDUNGEN.md), [S-26](03-ENTSCHEIDUNGEN.md), Tabelle in [04 §1](04-SICHERHEIT.md)). Alle Mitarbeitenden (`employee`) kommen in die Verwaltung und sehen dort ihre eigenen Artefakte und die, die andere intern mit ihnen geteilt haben (Filter „Meine“, „Mit mir geteilt“). Admins (`share_admin`, App-Rolle `Share.Admin`) sehen zusätzlich „Alle“. Jedes Artefakt hat eine Besitzerin oder einen Besitzer und eine Liste interner Mitglieder mit je einer von drei Stufen: „Lesen“, „Lesen + Teilen“ oder „Bearbeiten“ (enthält das Teilen). Die Oberfläche zeigt nur die Knöpfe, die das Recht erlaubt; entscheidend ist die Prüfung in der API (`accessOf`). Externe dürfen nur lesen ([S-28](03-ENTSCHEIDUNGEN.md)).
+**Rollen und Rechte** ([S-25](03-ENTSCHEIDUNGEN.md), [S-26](03-ENTSCHEIDUNGEN.md), Tabelle in [04 §1](04-SICHERHEIT.md)). Alle Mitarbeitenden (`employee`) kommen in die Verwaltung und sehen dort ihre eigenen Artefakte und die, die andere intern mit ihnen geteilt haben (Orte „Meine Ablage“, „Mit mir geteilt“) sowie die Workspaces, in denen sie Mitglied sind. Admins (`share_admin`, App-Rolle `Share.Admin`) sehen zusätzlich „Alle“. Jedes Artefakt hat eine Besitzerin oder einen Besitzer und eine Liste interner Mitglieder mit je einer von drei Stufen: „Lesen“, „Lesen + Teilen“ oder „Bearbeiten“ (enthält das Teilen). Die Oberfläche zeigt nur die Knöpfe, die das Recht erlaubt; entscheidend ist die Prüfung in der API (`accessOf`). Externe dürfen nur lesen ([S-28](03-ENTSCHEIDUNGEN.md)).
 
 **Intern teilen.** Im Abschnitt „Intern teilen“ einer Artefaktseite eine Adresse und eine der drei Stufen wählen: „Lesen“, „Lesen + Teilen“ oder „Bearbeiten“. Mitglieder ab „Lesen + Teilen“ fügen weitere hinzu, höchstens mit der eigenen Stufe; Stufen ändern und Mitglieder entfernen dürfen Besitzer*in und Admins. Optional geht danach eine Mail aus dem eigenen Postfach mit Link `https://<portal>/admin/a/<id>` (Text sichtbar und änderbar, wie bei der Einladung). Admins übertragen den Besitz; die bisherige Besitzerin bleibt Mitglied mit „Bearbeiten“.
+
+**Workspaces, Ablage und Verschieben** ([S-40](03-ENTSCHEIDUNGEN.md) bis [S-42](03-ENTSCHEIDUNGEN.md)). Ein Artefakt liegt in der privaten Ablage seiner Besitzerin oder seines Besitzers oder in genau einem Workspace, dort auf oberster Ebene oder in einem Ordner. Ein Workspace hat Mitglieder mit „Lesen“, „Lesen + Teilen“ oder „Bearbeiten“; diese Stufe gilt für jedes Artefakt darin und kommt zu einzelnen Mitgliedschaften am Artefakt hinzu (die höhere gewinnt). Jeder Service lädt zum Artefakt den Workspace und gibt ihn an `accessOf`; ohne Workspace gibt `accessOf` daraus kein Recht. Externe bekommen über Workspaces nie etwas. Verschieben (`PUT /api/manage/artifacts/<id>/place`) braucht „Bearbeiten“ am Artefakt und in jedem beteiligten Workspace; externe Freigaben und einzelne Mitglieder bleiben. Ordner lassen sich nur leer löschen, ein Workspace nur ohne Artefakte. Die Routen liegen unter `/api/manage/workspaces…` (`api/src/functions/workspaces.ts`).
+
+**Bereich „Artefakte“** ([S-43](03-ENTSCHEIDUNGEN.md), [S-44](03-ENTSCHEIDUNGEN.md)). Die Seitenleiste zeigt Workspaces mit Ordnerbaum, „Meine Ablage“, „Mit mir geteilt“, für Admins „Alle“ und den Papierkorb, jeweils mit Zähler (`GET /api/manage/workspaces`). Die Liste zeigt genau einen Ort (`GET /api/manage/artifacts?workspace=<id>&folder=<id>` oder `?filter=mine|shared|all`), Ordner zuerst. Ein Klick öffnet die Artefaktseite mit der Vorschau (`/admin/a/<id>`); Bearbeiten, Teilen (Dialog mit „Intern“ und „Extern“) und „Aufrufe & Verlauf“ sind eigene Ansichten derselben Seite. Jedes Artefakt zeigt einen Status: Aktiv, Deaktiviert, Entwurf oder Papierkorb (`statusOf` in `web/src/lib/places.ts`).
 
 **Löschen und Papierkorb** ([S-9](03-ENTSCHEIDUNGEN.md)). „Löschen“ verschiebt in den Papierkorb: Externe verlieren sofort den Zugriff, auch mit offenem Ticket. Die Seite „Papierkorb“ zeigt Besitzer*in, Mitgliedern mit „Bearbeiten“ und Admins die gelöschten Artefakte mit „wird endgültig gelöscht am …“ und „Wiederherstellen“. Die Timer-Function `purgeTrash` löscht täglich um 02:30 UTC alles, was 30 Tage im Papierkorb liegt, mit Freigaben, Einladungen, Aufrufen, Tickets und allen Blob-Versionen. Daneben bleibt „Archivieren“: offline für Externe ohne Frist, ohne Löschen.
 
@@ -75,7 +79,9 @@ Die Liste der Externen zeigt nur aktive Freigaben ihrer Adresse, mit Titel und B
 
 | Tabelle | Partition | Inhalt |
 |---|---|---|
-| `artifacts` | `artifact` | Titel und Beschreibung (DE, EN), Fassungen als JSON (Datei, Typ, Größe, hochgeladen von/am), angelegt/geändert von, archiviert am, Besitzer*in (`ownerEmail`; fehlt es, gilt `createdBy`), Mitglieder als JSON (`membersJson`: Adresse, Stufe `level` = `read`, `share` oder `edit`, hinzugefügt von/am; ältere Einträge mit `access` und `canShare` werden beim Lesen umgerechnet, `api/src/domain/members.ts`), gelöscht am/von (Papierkorb) |
+| `artifacts` | `artifact` | Titel und Beschreibung (DE, EN), Fassungen als JSON (Datei, Typ, Größe, hochgeladen von/am), angelegt/geändert von, deaktiviert am (`archivedAt`), Ablageort (`workspaceId`, `folderId`; fehlen sie, liegt das Artefakt in der privaten Ablage), Besitzer*in (`ownerEmail`; fehlt es, gilt `createdBy`), Mitglieder als JSON (`membersJson`: Adresse, Stufe `level` = `read`, `share` oder `edit`, hinzugefügt von/am; ältere Einträge mit `access` und `canShare` werden beim Lesen umgerechnet, `api/src/domain/members.ts`), gelöscht am/von (Papierkorb) |
+| `artifacts` | `workspace` | Workspace: Name, Mitglieder als JSON (Adresse, Stufe, hinzugefügt von/am), angelegt/geändert von ([S-40](03-ENTSCHEIDUNGEN.md)) |
+| `artifacts` | `folder` | Ordner: Workspace, übergeordneter Ordner (leer = oberste Ebene), Name, angelegt von/am |
 | `grants` | `grant` | Artefakt, E-Mail, Ablauf (leer = unbefristet), angelegt von, widerrufen am/von |
 | `views` | Artefakt-ID | Freigabe, Fassung, E-Mail, Zeitpunkt |
 | `invitations` | Artefakt-ID | Freigabe, E-Mail, gesendet am/von |
@@ -93,11 +99,12 @@ Mitarbeitende erstellen Artefakte in Claude. Zwei Bausteine bringen sie unverän
 
 | Werkzeug | Wirkung |
 |---|---|
-| `list_artifacts`, `get_artifact` | lesen: sichtbare Artefakte (Filter `all`, `mine`, `shared`), Besitzer*in, Rechte, Fassungen, Freigaben, Aufrufe |
-| `create_artifact`, `update_artifact` | anlegen (die Person wird Besitzer*in); Texte ändern; `archived` nimmt offline ohne Löschen oder wieder online |
+| `list_workspaces` | Workspaces der Person mit Stufe und Ordnern ([S-42](03-ENTSCHEIDUNGEN.md)) |
+| `list_artifacts`, `get_artifact` | lesen: sichtbare Artefakte (Filter `all`, `mine`, `shared` oder ein Ort mit `workspaceId`/`folderId`; `includeDeactivated`), Besitzer*in, Rechte, Fassungen, Freigaben, Aufrufe |
+| `create_artifact`, `update_artifact` | anlegen (die Person wird Besitzer*in; mit `workspaceId`/`folderId` direkt in einem Workspace, dafür braucht sie dort „Bearbeiten“); Texte ändern; `deactivated` nimmt offline ohne Löschen oder wieder online ([S-44](03-ENTSCHEIDUNGEN.md)) |
 | `delete_artifact`, `restore_artifact`, `list_trash` | in den Papierkorb verschieben („löschen“), wiederherstellen, Papierkorb mit Datum der endgültigen Löschung |
 | `upload_version`, `remove_version` | Fassung hochladen oder ersetzen (höchstens 8 MB), Fassung herausnehmen |
 | `change_grant_expiry`, `revoke_grant` | Ablauf einer Freigabe ändern (Tage, Datum, unbefristet); Freigabe widerrufen, endgültig ([S-23](03-ENTSCHEIDUNGEN.md)) |
 | `preview_link` | Link auf die Vorschau einer Fassung im Portal (`/admin/a/<id>/vorschau/<fassung>`, mit Anmeldung); kein Ticket, weil sich eine Ticket-URL nicht als Link öffnen lässt ([S-31](03-ENTSCHEIDUNGEN.md)) |
 
-Neue Empfänger einladen gibt es nur in der Verwaltung, weil die Einladung aus dem eigenen Postfach geht ([S-16](03-ENTSCHEIDUNGEN.md)). Löschen und Archivieren wirken sofort für alle Empfänger; endgültig gelöscht wird erst 30 Tage nach dem Löschen. Solange `MCP_CLIENT_ID` leer ist, antwortet der Endpunkt mit 404.
+Neue Empfänger einladen gibt es nur in der Verwaltung, weil die Einladung aus dem eigenen Postfach geht ([S-16](03-ENTSCHEIDUNGEN.md)). Löschen und Deaktivieren wirken sofort für alle Empfänger; endgültig gelöscht wird erst 30 Tage nach dem Löschen. Solange `MCP_CLIENT_ID` leer ist, antwortet der Endpunkt mit 404.
