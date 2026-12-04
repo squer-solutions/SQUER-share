@@ -6,6 +6,8 @@
 #   infra/deploy.sh apply           apply main.bicep (asks for confirmation)
 #   infra/deploy.sh whatif-cd       show what cd-identity.bicep would change
 #   infra/deploy.sh apply-cd        apply cd-identity.bicep (rights change, asks for confirmation)
+#   infra/deploy.sh whatif-extid    show what external-id.bicep would change
+#   infra/deploy.sh apply-extid     apply external-id.bicep (creates a tenant, asks for confirmation)
 set -euo pipefail
 
 SUBSCRIPTION="70f47921-e885-489b-9253-a95ea072228d"
@@ -55,6 +57,13 @@ case "${1:-}" in
     # shellcheck disable=SC2046
     az deployment group create -g "$RESOURCE_GROUP" -f "$HERE/cd-identity.bicep" -p $(cd_params) \
       --query properties.outputs ;;
+  whatif-extid)
+    az deployment group what-if -g "$RESOURCE_GROUP" -f "$HERE/external-id.bicep" ;;
+  apply-extid)
+    az deployment group what-if -g "$RESOURCE_GROUP" -f "$HERE/external-id.bicep"
+    confirm
+    az deployment group create -g "$RESOURCE_GROUP" -f "$HERE/external-id.bicep" \
+      --query properties.outputs ;;
   *)
-    sed -n '2,9p' "$0"; exit 2 ;;
+    sed -n '2,11p' "$0"; exit 2 ;;
 esac

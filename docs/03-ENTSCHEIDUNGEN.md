@@ -7,7 +7,6 @@
 | Nr. | Frage | Vorschlag | Bis dahin |
 |---|---|---|---|
 | S-9 | Löschen von Artefakten und Freigaben (DSGVO) | Löschen per Knopf durch `share_admin` mit Protokoll; Aufrufe nach 24 Monaten löschen | nur Archivieren; es wird nichts gelöscht |
-| S-11 | External-ID-Mandant: Name, Branding, ob als Bicep-Ressource | Name `squershare`, SQUER-Logo im Anmeldedialog, als Bicep | nicht angelegt |
 | S-12 | Artefakte aus mehreren Dateien (HTML mit eigenen Bildern oder Skripten) | Upload als ZIP je Fassung, Auslieferung unter `/api/content/{ticket}/…` | nur Einzeldateien je Fassung; Claude-Artefakte sind meist eine Datei |
 | S-13 | Sollen alle `share_admin` alle Artefakte sehen? | ja, mit „angelegt von“ und „geändert von“ | so gebaut |
 | S-14 | Hinweis an die einladende Person beim ersten Aufruf oder vor Ablauf | später, per Mail an die einladende Person | kein Hinweis |
@@ -30,6 +29,7 @@
 | S-21 | Connector (MCP) für Mitarbeitende mit `Share.Admin`: Artefakte aus Claude anlegen, hochladen, ändern, archivieren, ansehen. Anmeldung mit dem eigenen SQUER-Konto über Entra ID; neue Empfänger werden in der Verwaltung eingeladen; „löschen“ heißt archivieren | Johannes, 04.12.2026 |
 | S-22 | Claude-Skill `squer-share-export` erstellt die Fassungen DE/EN × Desktop/Handy aus einem Artefakt, prüft sie und lädt sie auf Wunsch über den Connector hoch. Zuerst lädt Johannes ihn nur für sich hoch; als Organisations-Skill später | Johannes, 04.12.2026 |
 | S-23 | Freigaben sind auch über den Connector änderbar: Ablauf ändern (Tage, Datum, unbefristet) und widerrufen. Neue Freigaben entstehen weiter nur mit der Einladung aus der Verwaltung (S-16) | Johannes, 04.12.2026 |
+| S-11 | External-ID-Mandant `squershare` (Anmeldung unter `squershare.ciamlogin.com`), Datenstandort Europa, Land AT, angelegt als Bicep-Ressource (`infra/external-id.bicep`); SQUER-Logo im Anmeldedialog direkt nach dem Anlegen | Johannes, 04.12.2026 |
 | S-10 | Domain des Portals `share.squer.io` (CNAME auf den Standard-Hostnamen der Static Web App, Validierung per CNAME, Zertifikat von Azure) | Johannes, 04.12.2026 |
 | S-24 | Eigene Domain auch für Content-Host und Connector statt des Hostnamens der Function App; Name und Umsetzung (Hostname-Bindung und Zertifikat der Flex-Function-App) folgen nach der ersten Auslieferung | Johannes, 04.12.2026 (Grundsatz); Umsetzung offen |
 | S-16 | In der Verwaltung laden Interne nur ein: Mit dem Senden der Einladung wird freigegeben. Eine Freigabe ohne Mail gibt es nur, wenn der Versand scheitert; sie ist markiert und lässt sich erneut einladen. Externe werden nirgends angelegt; ihr Konto entsteht bei der ersten Anmeldung (S-2) | Johannes, 04.12.2026 |
