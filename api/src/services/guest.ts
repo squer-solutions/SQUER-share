@@ -1,4 +1,4 @@
-import { TICKET_LIFETIME_MS } from '../domain/content.js';
+import { TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { isGrantActive } from '../domain/grants.js';
 import type { Clock, Ids, ShareStore } from '../domain/ports.js';
@@ -80,8 +80,8 @@ export async function openArtifact(
   if (!variant) throw new ShareError('not_found', 'artifact not found');
 
   const token = deps.ids.token();
-  const expiresAt = new Date(now.getTime() + TICKET_LIFETIME_MS).toISOString();
-  await deps.store.putTicket({ token, artifactId, purpose: 'view', variant: variant.key, email: principal.email, expiresAt });
+  const expiresAt = new Date(now.getTime() + TICKET_REDEEM_WINDOW_MS).toISOString();
+  await deps.store.putTicket({ token, artifactId, purpose: 'view', variant: variant.key, email: principal.email, expiresAt, firstUsedAt: null });
   await deps.store.addView({
     id: deps.ids.id(), artifactId, grantId: grant.id, variant: variant.key, email: principal.email, at: now.toISOString(),
   });

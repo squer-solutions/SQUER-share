@@ -63,7 +63,7 @@ Scheitert der Versand, bleibt die Freigabe bestehen und ist als „freigegeben, 
 4. Ein Ticket holt die Seite erst in dem Moment, in dem der Rahmen es lädt, und jedes nur einmal: beim Öffnen, nach jedem Neuladen und bei jedem Wechsel von Sprache oder Ansicht ein neues. Die Ticket-Adresse steht nur im `src` des Rahmens, nie in einem Link, in der Adresszeile oder im Verlauf.
 5. Ohne Recht zeigt der Betrachter die Seite „Kein Zugriff“ mit dem Hinweis, sich an die Person zu wenden, die den Link geschickt hat. Die API antwortet für unbekannte, nicht freigegebene, abgelaufene, widerrufene, archivierte und gelöschte Artefakte gleich („nicht gefunden“); die Seite nennt deshalb keinen Grund und nicht, ob es das Artefakt gibt.
 
-Die Liste der Externen zeigt nur aktive Freigaben ihrer Adresse, mit Titel und Beschreibung in der Sprache ihrer Oberfläche; „Öffnen“ (bei zwei Sprachen „Auf Deutsch öffnen“ und „Open in English“) führt im selben Tab in den Betrachter. „Vorschau“ in der Verwaltung führt in denselben Betrachter, mit der gewählten Fassung als Start (`/admin/a/<id>/vorschau/<fassung>`, nur für Interne). Der frühere Link `/a/<id>/oeffnen/<de|en>` gilt weiter und startet den Betrachter in dieser Sprache. Der Content-Host prüft bei jeder Auslieferung die Freigabe erneut.
+Die Liste der Externen zeigt nur aktive Freigaben ihrer Adresse, mit Titel und Beschreibung in der Sprache ihrer Oberfläche; „Öffnen“ (bei zwei Sprachen „Auf Deutsch öffnen“ und „Open in English“) führt im selben Tab in den Betrachter. „Vorschau“ in der Verwaltung führt in denselben Betrachter, mit der gewählten Fassung als Start (`/admin/a/<id>/vorschau/<fassung>`, nur für Interne). Der frühere Link `/a/<id>/oeffnen/<de|en>` gilt weiter und startet den Betrachter in dieser Sprache. Der Content-Host prüft bei jeder Auslieferung die Freigabe erneut. Ein Ticket ist ein Einmal-Ticket ([S-31](03-ENTSCHEIDUNGEN.md), [04-SICHERHEIT.md](04-SICHERHEIT.md) §2): innerhalb von 60 Sekunden einzulösen, danach 20 Sekunden Nachfrist; ein verbrauchtes Ticket oder ein Aufruf der Ticket-Adresse direkt in der Adresszeile zeigt nur den Hinweis, das Artefakt über das Portal zu öffnen.
 
 **Übersichten** ([S-17](03-ENTSCHEIDUNGEN.md), [S-13](03-ENTSCHEIDUNGEN.md)), für Mitarbeitende auf die Artefakte beschränkt, die sie sehen dürfen; Admins sehen alles:
 - **Externe:** je Adresse, wie viele Artefakte sie derzeit sieht und wann sie zuletzt geöffnet hat. Aufgeklappt stehen je Artefakt Status, Ablauf, Aufrufe und wer eingeladen hat.
@@ -79,7 +79,7 @@ Die Liste der Externen zeigt nur aktive Freigaben ihrer Adresse, mit Titel und B
 | `grants` | `grant` | Artefakt, E-Mail, Ablauf (leer = unbefristet), angelegt von, widerrufen am/von |
 | `views` | Artefakt-ID | Freigabe, Fassung, E-Mail, Zeitpunkt |
 | `invitations` | Artefakt-ID | Freigabe, E-Mail, gesendet am/von |
-| `tickets` | `ticket` | Artefakt, Fassung, Zweck (`view`/`preview`), E-Mail, Ablauf |
+| `tickets` | `ticket` | Artefakt, Fassung, Zweck (`view`/`preview`), E-Mail, Ablauf (Frist für den ersten Abruf), erster Abruf (`firstUsedAt`, leer = unbenutzt) |
 
 Dateien liegen als `artifacts/<id>/<fassung>` im Blob Storage (z. B. `…/en-mobile`). Durch die Versionierung bleibt jeder frühere Upload abrufbar, bis das Artefakt nach dem Papierkorb endgültig gelöscht wird; dann löscht `purgeTrash` alle Versionen. Freigaben und Artefakte liegen in je einer Partition. Das reicht für einige Tausend Einträge; darüber braucht es einen Index je E-Mail-Adresse ([S-6](03-ENTSCHEIDUNGEN.md)).
 
@@ -98,6 +98,6 @@ Mitarbeitende erstellen Artefakte in Claude. Zwei Bausteine bringen sie unverän
 | `delete_artifact`, `restore_artifact`, `list_trash` | in den Papierkorb verschieben („löschen“), wiederherstellen, Papierkorb mit Datum der endgültigen Löschung |
 | `upload_version`, `remove_version` | Fassung hochladen oder ersetzen (höchstens 8 MB), Fassung herausnehmen |
 | `change_grant_expiry`, `revoke_grant` | Ablauf einer Freigabe ändern (Tage, Datum, unbefristet); Freigabe widerrufen, endgültig ([S-23](03-ENTSCHEIDUNGEN.md)) |
-| `preview_link` | Link auf eine Fassung, 10 Minuten gültig |
+| `preview_link` | Link auf die Vorschau einer Fassung im Portal (`/admin/a/<id>/vorschau/<fassung>`, mit Anmeldung); kein Ticket, weil sich eine Ticket-URL nicht als Link öffnen lässt ([S-31](03-ENTSCHEIDUNGEN.md)) |
 
 Neue Empfänger einladen gibt es nur in der Verwaltung, weil die Einladung aus dem eigenen Postfach geht ([S-16](03-ENTSCHEIDUNGEN.md)). Löschen und Archivieren wirken sofort für alle Empfänger; endgültig gelöscht wird erst 30 Tage nach dem Löschen. Solange `MCP_CLIENT_ID` leer ist, antwortet der Endpunkt mit 404.

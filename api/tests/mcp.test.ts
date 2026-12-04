@@ -94,7 +94,7 @@ describe('MCP protocol', () => {
     expect((await call('upload_version', { artifactId: id, variant: 'de-desktop', fileName: 'x.html' })).isError).toBe(true);
     expect((await call('get_artifact', { artifactId: 'nope' })).isError).toBe(true);
 
-    expect((await call('preview_link', { artifactId: id, variant: 'en-mobile' })).data.url).toContain('/api/content/');
+    expect((await call('preview_link', { artifactId: id, variant: 'en-mobile' })).data).toEqual({ url: `https://portal.test/admin/a/${id}/vorschau/en-mobile` });
     await call('update_artifact', { artifactId: id, archived: true });
     expect(await call('list_artifacts', {})).toEqual({ isError: false, data: [] });
     expect((await call('list_artifacts', { includeArchived: true })).data).toHaveLength(1);

@@ -14,6 +14,7 @@ export interface Deps {
   clock: Clock;
   ids: Ids;
   contentBaseUrl: string;
+  portalOrigin: string;
 }
 
 const systemClock: Clock = { now: () => new Date() };
@@ -42,6 +43,8 @@ export function deps(): Deps {
   if (cached) return cached;
   const config = loadConfig();
   const store = config.store === 'memory' ? new MemoryStore() : new AzureStore(config.storageAccountName);
-  cached = { config, store, directory: guestDirectory(config), clock: systemClock, ids: systemIds, contentBaseUrl: config.contentBaseUrl };
+  cached = {
+    config, store, directory: guestDirectory(config), clock: systemClock, ids: systemIds, contentBaseUrl: config.contentBaseUrl, portalOrigin: config.portalOrigin,
+  };
   return cached;
 }

@@ -8,7 +8,7 @@ import * as trash from '../services/trash.js';
 /** Smaller than the portal's 25 MB: the file travels base64-encoded inside one JSON-RPC message. */
 export const MCP_MAX_FILE_BYTES = 8 * 1024 * 1024;
 
-export type ToolDeps = admin.AdminDeps & { contentBaseUrl: string };
+export type ToolDeps = admin.AdminDeps & { portalOrigin: string };
 
 interface Tool<S extends z.ZodType> {
   name: string;
@@ -203,12 +203,11 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'preview_link',
     title: 'Preview link',
-    description: 'Returns a link to one version as recipients see it, valid for 10 minutes, for the person to check in the browser.',
+    description: 'Returns a link to the preview of one version in the portal, as recipients see it, for the person to check in the browser. The person signs in with their SQUER account.',
     input: z.object({ artifactId, variant: variantKey }),
     readOnly: true,
     run: async (deps, principal, input) => ({
-      url: await admin.previewTicket(deps, principal, input.artifactId, input.variant),
-      validMinutes: 10,
+      url: await admin.previewPageUrl(deps, principal, input.artifactId, input.variant),
     }),
   }),
 ];

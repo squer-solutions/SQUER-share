@@ -1,5 +1,5 @@
 import { accessOf, isAdmin, isInternal, type Access } from '../domain/access.js';
-import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_LIFETIME_MS } from '../domain/content.js';
+import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
 import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js';
@@ -314,6 +314,18 @@ export async function recordInvitation(
   return invitation;
 }
 
+/**
+ * Address of the preview page in the portal, for links handed out outside the portal (MCP). The page
+ * asks for sign-in and fetches its own ticket; a ticket URL itself cannot be opened as a link (S-31).
+ */
+export async function previewPageUrl(
+  deps: AdminDeps & { portalOrigin: string }, principal: Principal, artifactId: string, variant: VariantKey,
+): Promise<string> {
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'view');
+  if (!artifact.variants.some((item) => item.key === variant)) throw new ShareError('not_found', 'variant not found');
+  return `${deps.portalOrigin}/admin/a/${artifact.id}/vorschau/${variant}`;
+}
+
 /** Internal people preview a variant through the same content host as guests, with their own ticket. */
 export async function previewTicket(
   deps: AdminDeps & { contentBaseUrl: string }, principal: Principal, artifactId: string, variant: VariantKey,
@@ -321,7 +333,7 @@ export async function previewTicket(
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'view');
   if (!artifact.variants.some((item) => item.key === variant)) throw new ShareError('not_found', 'variant not found');
   const token = deps.ids.token();
-  const expiresAt = new Date(deps.clock.now().getTime() + TICKET_LIFETIME_MS).toISOString();
-  await deps.store.putTicket({ token, artifactId, purpose: 'preview', variant, email: principal.email, expiresAt });
+  const expiresAt = new Date(deps.clock.now().getTime() + TICKET_REDEEM_WINDOW_MS).toISOString();
+  await deps.store.putTicket({ token, artifactId, purpose: 'preview', variant, email: principal.email, expiresAt, firstUsedAt: null });
   return `${deps.contentBaseUrl}/api/content/${token}`;
 }

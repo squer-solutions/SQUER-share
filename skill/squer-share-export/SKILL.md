@@ -77,5 +77,5 @@ Das Portal liefert HTML in einer Sandbox mit eigener, leerer Herkunft aus. Was d
 **Mit Connector „SQUER Share“** (Werkzeuge `create_artifact`, `upload_version`, `preview_link` sind verfügbar): Biete an, direkt hochzuladen. Erst nach dem Ja der Person:
 1. Neues Artefakt mit `create_artifact` (Titel und Beschreibung DE/EN) oder ein bestehendes mit `list_artifacts` finden und die Person bestätigen lassen, welches.
 2. Jede Datei mit `upload_version` hochladen: `variant` aus dem Dateinamen, HTML als `text`, PDF und Bilder als `base64`.
-3. Mit `preview_link` je Fassung einen Link (10 Minuten gültig) geben, damit die Person prüft.
+3. Mit `preview_link` je Fassung den Link auf die Vorschau im Portal geben, damit die Person prüft (sie meldet sich dort mit ihrem SQUER-Konto an).
 Neue Empfänger lädt die Person in der Verwaltung des Portals ein, weil die Einladung aus dem eigenen Postfach gesendet wird. Bestehende Freigaben lassen sich über den Connector ändern (`change_grant_expiry`) oder widerrufen (`revoke_grant`, endgültig, nur nach ausdrücklicher Bestätigung).

@@ -43,7 +43,14 @@ export class MemoryStore implements ShareStore {
   async listAllInvitations() { return [...this.invitations]; }
 
   async putTicket(ticket: ContentTicket) { this.tickets.set(ticket.token, { ...ticket }); }
-  async getTicket(token: string) { return this.tickets.get(token); }
+  async getTicket(token: string) { const found = this.tickets.get(token); return found && { ...found }; }
+  /** No await between reading and writing, so parallel calls cannot interleave. */
+  async markTicketUsed(token: string, usedAt: string) {
+    const ticket = this.tickets.get(token);
+    if (!ticket) return undefined;
+    ticket.firstUsedAt ??= usedAt;
+    return ticket.firstUsedAt;
+  }
 
   async deleteArtifact(id: string) { this.artifacts.delete(id); }
   async deleteGrantsByArtifact(artifactId: string) {

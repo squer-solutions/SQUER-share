@@ -99,7 +99,11 @@ export interface Invitation {
   sentBy: string;
 }
 
-/** Short-lived ticket that lets the content host deliver exactly one file to exactly one viewer. */
+/**
+ * Short-lived ticket that lets the content host deliver exactly one file to exactly one viewer,
+ * once: it must be redeemed before expiresAt and is used up shortly after its first delivery
+ * (domain/content.ts, ticketState).
+ */
 export interface ContentTicket {
   token: string;
   artifactId: string;
@@ -107,7 +111,10 @@ export interface ContentTicket {
   purpose: 'view' | 'preview';
   variant: VariantKey;
   email: string;
+  /** Until when the first delivery must happen. */
   expiresAt: string;
+  /** Time of the first delivery; null while unused. */
+  firstUsedAt: string | null;
 }
 
 export interface StoredFile {
