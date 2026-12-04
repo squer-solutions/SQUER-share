@@ -5,10 +5,11 @@ import { expiryFrom } from '../lib/invitation.js';
 import { portalUrl } from '../lib/portal.js';
 import { navigate } from '../lib/router.js';
 import { previewPath, viewerPath } from '../lib/routes.js';
-import { isAdmin, type ArtifactDetails, type GrantView, type Me, type VariantKey } from '../lib/types.js';
+import { isAdmin, type Artifact, type ArtifactDetails, type GrantView, type Me, type VariantKey } from '../lib/types.js';
 import { deviceOf, languageOf, variantFromFileName } from '../lib/variants.js';
 import { ACCEPT } from './AdminList.js';
 import { ExpiryPicker } from './ExpiryPicker.js';
+import { worstVerdict } from './InspectionReport.js';
 import { InviteDialog, type InviteTarget } from './InviteDialog.js';
 import { Members } from './Members.js';
 import { VariantSlots } from './VariantSlots.js';
@@ -110,6 +111,7 @@ export function AdminArtifact({ id, me }: { id: string; me: Me }) {
   const [texts, setTexts] = useState({ title: '', description: '', titleEn: '', descriptionEn: '' });
   const [inviting, setInviting] = useState<InviteTarget | null>(null);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
+  const [fresh, setFresh] = useState<readonly VariantKey[]>([]);
 
   const load = useCallback(() => {
     adminApi.details(id).then((data) => {
@@ -135,9 +137,18 @@ export function AdminArtifact({ id, me }: { id: string; me: Me }) {
     load();
   }
 
+  /** After an upload: the report of the new file is opened, and the notice says what it found. */
+  function reportUploads(keys: readonly VariantKey[], artifact: Artifact | undefined, before = '', okBefore = true): void {
+    setFresh(keys);
+    const verdict = worstVerdict(keys.map((key) => artifact?.variants.find((item) => item.key === key)?.inspection?.verdict));
+    const text = verdict ? t(`inspectUploaded_${verdict}`) : '';
+    if (before === '' && text === '') return;
+    setNotice({ text: [before, text].filter((part) => part !== '').join(' '), ok: okBefore && (verdict ?? 'ok') === 'ok' });
+  }
+
   async function upload(key: VariantKey, file: File) {
     try {
-      await adminApi.upload(id, key, file);
+      reportUploads([key], await adminApi.upload(id, key, file));
       load();
     } catch {
       setNotice({ text: t('error'), ok: false });
@@ -168,11 +179,12 @@ export function AdminArtifact({ id, me }: { id: string; me: Me }) {
   async function uploadExport(files: readonly File[]) {
     const done: VariantKey[] = [];
     const skipped: string[] = [];
+    let latest: Artifact | undefined;
     try {
       for (const file of files) {
         const key = variantFromFileName(file.name);
         if (!key) { skipped.push(file.name); continue; }
-        await adminApi.upload(id, key, file);
+        latest = await adminApi.upload(id, key, file);
         done.push(key);
       }
     } catch {
@@ -182,7 +194,7 @@ export function AdminArtifact({ id, me }: { id: string; me: Me }) {
     }
     const parts = [t('detailExportDone', { count: String(done.length), variants: done.map(variantName).join(', ') })];
     if (skipped.length > 0) parts.push(t('detailExportSkipped', { files: skipped.join(', ') }));
-    setNotice({ text: parts.join(' '), ok: skipped.length === 0 && done.length > 0 });
+    reportUploads(done, latest, parts.join(' '), skipped.length === 0 && done.length > 0);
     load();
   }
 
@@ -222,7 +234,7 @@ export function AdminArtifact({ id, me }: { id: string; me: Me }) {
       <section className="panel">
         <div className="panel-head"><h2>{t('detailVariants')}</h2></div>
         <p className="small muted">{t('detailVariantsHint')}</p>
-        <VariantSlots artifact={artifact} onUpload={upload} onPreview={showPreview} onRemove={remove} canEdit={access.edit} />
+        <VariantSlots artifact={artifact} onUpload={upload} onPreview={showPreview} onRemove={remove} canEdit={access.edit} fresh={fresh} />
         {access.edit && <div className="row">
           <label className="btn primary">
             {t('detailExport')}

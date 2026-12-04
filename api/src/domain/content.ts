@@ -78,6 +78,12 @@ export const ARTIFACT_CDNS = [
 ];
 
 /**
+ * Host names of ARTIFACT_CDNS. The inspection at upload (domain/inspectHtml.ts) reports scripts and
+ * styles from any other host, because the CSP below blocks them: one list feeds both.
+ */
+export const ARTIFACT_CDN_HOSTS: readonly string[] = ARTIFACT_CDNS.map((source) => new URL(source).host);
+
+/**
  * Headers of a delivered file. HTML and SVG get the CSP sandbox directive without allow-same-origin,
  * so even when opened directly the page has an opaque origin, cannot read cookies or call any API with
  * credentials, and cannot send data anywhere (connect-src 'none'). Only the portal may frame it.

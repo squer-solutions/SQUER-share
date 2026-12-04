@@ -13,7 +13,7 @@ import { openForInternal } from '../../api/src/services/viewer.js';
 import { parseVariant } from '../../api/src/domain/variants.js';
 import { MemoryDirectory } from '../../api/src/store/memoryDirectory.js';
 import { MemoryStore } from '../../api/src/store/memoryStore.js';
-import { diagramSvg, diagramSvgEn, offerHtml, pitchHtml } from './samples.js';
+import { diagramSvg, diagramSvgEn, offerHtml, pitchHtml, workshopHtml } from './samples.js';
 
 export type DemoRole = 'anonymous' | 'guest' | 'employee' | 'admin';
 
@@ -92,9 +92,16 @@ async function seed(): Promise<void> {
   const old = await admin.createArtifact(deps, DEMO_ADMIN, { title: 'Pitch 2025 (alte Fassung)', description: '' });
   await admin.uploadFile(deps, DEMO_ADMIN, old.id, 'de-desktop', 'pitch-2025.html', encode(offerHtml));
   await admin.grantAccess(deps, DEMO_ADMIN, old.id, { email: DEMO_GUEST.email, expiresAt: null });
-  await admin.updateArtifact(deps, DEMO_ADMIN, old.id, { archived: true });
+  const archived = await admin.updateArtifact(deps, DEMO_ADMIN, old.id, { archived: true });
+  // Uploaded before the inspection report existed: shown as "not inspected".
+  await store.putArtifact({ ...archived, variants: archived.variants.map(({ inspection: _inspection, ...rest }) => rest) });
 
-  await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Workshop-Unterlagen (Entwurf)', description: '' });
+  // One example per verdict of the inspection report: the pitch is clean, the offer has notes
+  // (no viewport), the workshop draft has warnings (blocked script, foreign frame, wrong file type).
+  const workshop = await admin.createArtifact(deps, DEMO_ADMIN, { title: 'Workshop-Unterlagen (Entwurf)', description: 'Noch in Arbeit.' });
+  await admin.uploadFile(deps, DEMO_ADMIN, workshop.id, 'de-desktop', 'workshop.html', encode(workshopHtml));
+  await admin.uploadFile(deps, DEMO_ADMIN, workshop.id, 'en-desktop', 'agenda.pdf', encode(diagramSvgEn));
+  await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Kickoff-Folien (Entwurf)', description: '' });
 
   // Internal sharing and the trash, so the employee view has something to show.
   await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: DEMO_EMPLOYEE.email, level: 'read' });

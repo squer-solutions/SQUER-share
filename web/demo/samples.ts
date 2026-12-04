@@ -100,3 +100,15 @@ export const diagramSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 <text x="320" y="285" text-anchor="middle" font-size="12" fill="#5d6470">Architekturskizze (Beispiel)</text></svg>`;
 
 export const diagramSvgEn = diagramSvg.replace('Architekturskizze (Beispiel)', 'Architecture sketch (example)');
+
+/** A draft with everything the inspection report warns about; shows the report in the demo. */
+export const workshopHtml = `<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workshop</title>
+<script src="https://widgets.example.net/chart.js"><\/script>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 24px;color:#14161a}</style></head>
+<body><h1>Workshop-Unterlagen</h1><p>Entwurf mit eingebundenen fremden Inhalten.</p>
+<img src="https://images.example.org/team.jpg" alt="Team" width="320">
+<iframe src="https://video.example.com/embed/42" width="560" height="315"></iframe>
+<script>var seen = localStorage.getItem('seen');<\/script>
+</body></html>`;

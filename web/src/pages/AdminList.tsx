@@ -4,6 +4,7 @@ import { adminApi } from '../lib/api.js';
 import { navigate } from '../lib/router.js';
 import type { ArtifactSummary, Device, Language, ListFilter } from '../lib/types.js';
 import { DEVICES, LANGUAGES, variantKey } from '../lib/variants.js';
+import { VerdictTag } from './InspectionReport.js';
 import { VariantTags } from './VariantTags.js';
 
 export const ACCEPT = '.html,.htm,.pdf,.png,.jpg,.jpeg,.svg,.webp';
@@ -117,6 +118,7 @@ export function AdminList({ admin }: { admin: boolean }) {
                     <strong>{item.title}</strong>{' '}
                     {item.archivedAt && <span className="tag">{t('adminArchived')}</span>}
                     {item.variants.length === 0 && <span className="tag expired">{t('adminNoFile')}</span>}
+                    {item.verdict && <VerdictTag verdict={item.verdict} />}
                   </td>
                   <td><VariantTags variants={item.variants.map((variant) => variant.key)} /></td>
                   <td className="num">{item.activeGrants}</td>

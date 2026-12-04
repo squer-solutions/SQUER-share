@@ -38,6 +38,23 @@ export interface OpenedArtifact {
   access?: Access;
 }
 
+/** ok: nothing to report. note: worth a look. warning: the portal will probably not show the file as intended. */
+export type FindingLevel = 'ok' | 'note' | 'warning';
+
+/** One line of the inspection report; the text comes from i18n by the code (finding_<code>). */
+export interface Finding {
+  level: FindingLevel;
+  code: string;
+  detail?: string;
+}
+
+/** Report of the check at upload (api/src/domain/inspect.ts). It informs and blocks nothing. */
+export interface Inspection {
+  checkedAt: string;
+  verdict: FindingLevel;
+  findings: Finding[];
+}
+
 export interface ArtifactVariant {
   key: VariantKey;
   fileName: string;
@@ -45,7 +62,12 @@ export interface ArtifactVariant {
   sizeBytes: number;
   uploadedAt: string;
   uploadedBy: string;
+  /** Missing on files uploaded before the check existed: not inspected. */
+  inspection?: Inspection;
 }
+
+/** A version in the list: only the verdict of its inspection; null means not inspected. */
+export type VariantSummary = Omit<ArtifactVariant, 'inspection'> & { verdict: FindingLevel | null };
 
 export interface Artifact {
   id: string;
@@ -89,7 +111,10 @@ export interface Access {
 
 export type ListFilter = 'mine' | 'shared' | 'all';
 
-export interface ArtifactSummary extends Artifact {
+export interface ArtifactSummary extends Omit<Artifact, 'variants'> {
+  variants: VariantSummary[];
+  /** The worst verdict among the inspected versions; null when none was inspected. */
+  verdict: FindingLevel | null;
   activeGrants: number;
   views: number;
   access: Access;

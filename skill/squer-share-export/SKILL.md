@@ -65,7 +65,7 @@ Das Portal liefert HTML in einer Sandbox mit eigener, leerer Herkunft aus. Was d
 
 1. Lege die Dateien zusammen in einen Ordner und führe aus:
    `python3 scripts/check_export.py <ordner>`
-   Behebe jeden **FEHLER**. **HINWEISE** prüfst du und behebst sie, wenn sie zutreffen.
+   Behebe jeden **FEHLER**. **HINWEISE** prüfst du und behebst sie, wenn sie zutreffen. Das Portal prüft jede hochgeladene Datei noch einmal mit denselben Regeln und zeigt das Ergebnis als Prüfbericht in der Verwaltung.
 2. Wenn ein Browser verfügbar ist (z. B. Playwright), mache von jeder Datei einen Screenshot (Desktop 1440 × 900, Handy 390 × 844) und sieh sie dir an: gleiches Design wie das Artefakt? Nichts abgeschnitten, kein waagrechtes Scrollen, Text in der richtigen Sprache?
 
 ## 5. Übergeben
@@ -76,6 +76,6 @@ Das Portal liefert HTML in einer Sandbox mit eigener, leerer Herkunft aus. Was d
 
 **Mit Connector „SQUER Share“** (Werkzeuge `create_artifact`, `upload_version`, `preview_link` sind verfügbar): Biete an, direkt hochzuladen. Erst nach dem Ja der Person:
 1. Neues Artefakt mit `create_artifact` (Titel und Beschreibung DE/EN) oder ein bestehendes mit `list_artifacts` finden und die Person bestätigen lassen, welches.
-2. Jede Datei mit `upload_version` hochladen: `variant` aus dem Dateinamen, HTML als `text`, PDF und Bilder als `base64`.
+2. Jede Datei mit `upload_version` hochladen: `variant` aus dem Dateinamen, HTML als `text`, PDF und Bilder als `base64`. Die Antwort enthält den Prüfbericht des Portals (`report` mit `verdict` und `findings`). Nenne der Person das Urteil und jeden Befund in ihrer Sprache. Bei `warning` zeigt das Portal die Datei voraussichtlich nicht wie gedacht: Biete an, die Datei zu korrigieren und noch einmal hochzuladen. Der Bericht blockiert nichts; die Datei ist in jedem Fall gespeichert.
 3. Mit `preview_link` je Fassung den Link auf die Vorschau im Portal geben, damit die Person prüft (sie meldet sich dort mit ihrem SQUER-Konto an).
 Neue Empfänger lädt die Person in der Verwaltung des Portals ein, weil die Einladung aus dem eigenen Postfach gesendet wird. Bestehende Freigaben lassen sich über den Connector ändern (`change_grant_expiry`) oder widerrufen (`revoke_grant`, endgültig, nur nach ausdrücklicher Bestätigung).

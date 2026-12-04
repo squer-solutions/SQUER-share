@@ -1,9 +1,11 @@
 import { accessOf, isAdmin, isInternal, type Access } from '../domain/access.js';
 import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
+import { inspectFile } from '../domain/inspect.js';
+import { inspectionOf, worstLevel } from '../domain/inspection.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
 import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js';
-import type { Artifact, ArtifactVariant, Grant, Invitation, Principal, ViewEvent } from '../domain/types.js';
+import type { Artifact, ArtifactVariant, FindingLevel, Grant, Invitation, Principal, ViewEvent } from '../domain/types.js';
 import { VARIANT_KEYS, type VariantKey } from '../domain/variants.js';
 
 export interface AdminDeps {
@@ -13,7 +15,13 @@ export interface AdminDeps {
   ids: Ids;
 }
 
-export interface ArtifactSummary extends Artifact {
+/** A version in a list: the verdict of its inspection without the findings; null means not inspected. */
+export type VariantSummary = Omit<ArtifactVariant, 'inspection'> & { verdict: FindingLevel | null };
+
+export interface ArtifactSummary extends Omit<Artifact, 'variants'> {
+  variants: VariantSummary[];
+  /** The worst verdict among the inspected versions; null when none was inspected. */
+  verdict: FindingLevel | null;
   activeGrants: number;
   views: number;
   access: Access;
@@ -59,6 +67,12 @@ async function requireGrant(store: ShareStore, artifactId: string, grantId: stri
   return grant;
 }
 
+function summarize(variants: readonly ArtifactVariant[]): Pick<ArtifactSummary, 'variants' | 'verdict'> {
+  const summaries = variants.map(({ inspection, ...rest }): VariantSummary => ({ ...rest, verdict: inspection?.verdict ?? null }));
+  const verdicts = summaries.map((item) => item.verdict).filter((item): item is FindingLevel => item !== null);
+  return { variants: summaries, verdict: worstLevel(verdicts) ?? null };
+}
+
 function matches(filter: ListFilter, access: Access): boolean {
   if (filter === 'mine') return access.owner;
   if (filter === 'shared') return !access.owner && access.view;
@@ -80,7 +94,7 @@ export async function listArtifacts(deps: AdminDeps, principal: Principal, filte
     const grants = await deps.store.listGrantsByArtifact(artifact.id);
     const views = await deps.store.listViewsByArtifact(artifact.id);
     const activeGrants = grants.filter((grant) => grantStatus(grant, now) === 'active').length;
-    result.push({ ...artifact, activeGrants, views: views.length, access });
+    result.push({ ...artifact, ...summarize(artifact.variants), activeGrants, views: views.length, access });
   }
   return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
@@ -123,7 +137,8 @@ function sortVariants(variants: ArtifactVariant[]): ArtifactVariant[] {
 
 /**
  * Uploads or replaces the file of one variant (language × device). Existing grants stay; guests
- * see the new file on their next open.
+ * see the new file on their next open. Every upload is inspected anew and the report is stored with
+ * the variant (domain/inspect.ts); the report informs and never rejects a file.
  */
 export async function uploadFile(
   deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey, fileName: string, body: Uint8Array,
@@ -138,6 +153,7 @@ export async function uploadFile(
   const now = deps.clock.now().toISOString();
   const entry: ArtifactVariant = {
     key: variant, fileName: name, contentType, sizeBytes: body.byteLength, uploadedAt: now, uploadedBy: principal.email,
+    inspection: inspectionOf(inspectFile(name, contentType, body, variant), now),
   };
   const updated: Artifact = {
     ...artifact,

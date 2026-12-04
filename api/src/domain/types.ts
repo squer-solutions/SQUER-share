@@ -19,6 +19,28 @@ export interface Principal {
   roles: Role[];
 }
 
+/** ok: nothing to report. note: worth a look. warning: the portal will probably not show the file as intended. */
+export type FindingLevel = 'ok' | 'note' | 'warning';
+
+/** One line of the inspection report. The code is stable; the texts live in the web app (i18n). */
+export interface Finding {
+  level: FindingLevel;
+  code: string;
+  /** Short context such as host names or a URL; never the content of the file. */
+  detail?: string;
+}
+
+/**
+ * Report of the check at upload (domain/inspect.ts). It informs and blocks nothing; the protection
+ * is the sandbox of the content host.
+ */
+export interface Inspection {
+  checkedAt: string;
+  /** The worst level among the findings. */
+  verdict: FindingLevel;
+  findings: Finding[];
+}
+
 /** One uploaded file of an artifact, for one language and one device. */
 export interface ArtifactVariant {
   key: VariantKey;
@@ -27,6 +49,8 @@ export interface ArtifactVariant {
   sizeBytes: number;
   uploadedAt: string;
   uploadedBy: string;
+  /** Missing on files uploaded before the check existed: not inspected. */
+  inspection?: Inspection;
 }
 
 /**
