@@ -1,6 +1,6 @@
 # Sicherheit
 
-> **Status:** Gültig · Stand 04.12.2026 · Rechte, Trennung der Origins, Datenschutz.
+> **Status:** Gültig · Stand 05.12.2026 · Rechte, Trennung der Origins, Datenschutz.
 
 ## 1. Rechte
 
@@ -53,6 +53,20 @@ Artefakte sind fremdes HTML mit Skripten. Sie dürfen weder die Sitzung des Port
    - Die Oberfläche holt ein Ticket erst, wenn der Rahmen es sofort lädt, verwendet keines zweimal und schreibt die Ticket-Adresse nur in das `src` des Rahmens, nie in einen Link, die Adresszeile oder den Verlauf.
 
 PDFs und Bilder laufen ohne Sandbox, weil Browser PDFs darin nicht anzeigen. Sie führen kein Skript im Kontext des Portals aus.
+
+## 2a. Prüfbericht beim Hochladen
+
+Jede hochgeladene Fassung wird in der API geprüft, egal auf welchem Weg sie kommt: Verwaltung, Connector oder Export des Skills ([S-32](03-ENTSCHEIDUNGEN.md)). **Der Bericht ist ein Hinweis für die hochladende Person, kein Schutz.** Er lehnt nichts ab, verändert keine Datei und entscheidet nicht, was ausgeliefert wird. Der Schutz bleibt allein die Sandbox aus §2: Was der Bericht übersieht, läuft trotzdem ohne Zugriff auf Portal, Sitzung und Netz.
+
+- **Regeln** als reine Funktion `inspectFile` (`api/src/domain/inspect.ts`, HTML in `inspectHtml.ts`), nur Textsuche, kein Parser. Jeder Befund hat eine Stufe (`ok`, `note`, `warning`), einen festen Code (`api/src/domain/findings.ts`) und höchstens ein kurzes Detail (Servername, Adresse, erkannter Typ; nie Dateiinhalt, höchstens 160 Zeichen). Das Urteil einer Fassung ist die schlechteste Stufe.
+- **Alle Typen:** Der Anfang der Datei muss zur Endung passen (PDF `%PDF-`, PNG, JPEG, WebP, SVG, HTML als Text). Passt er nicht: Warnung `type_mismatch`. Der Content-Host liefert weiter nach der Endung mit `X-Content-Type-Options: nosniff` aus; eine falsch benannte Datei wird also nicht als etwas anderes ausgeführt, sondern nicht oder falsch angezeigt.
+- **HTML:** dieselben Regeln wie `skill/squer-share-export/scripts/check_export.py`. Warnung: Sprache passt nicht zur Fassung, Verweis auf eine eigene Datei, Skript oder Stil von einem Server außerhalb der CSP, fremdes `<iframe>`, Browser-Speicher, Funktionen von Claude, fehlender Viewport in einer Handy-Fassung. Hinweis: fehlendes Dokumentgerüst (Doctype, `lang`, Zeichensatz, Viewport, Titel), Netzwerkzugriffe (`fetch`, XHR, WebSocket … – im Portal blockiert), Formular mit `action`, externe Bilder mit ihren Servern, Bibliothek ohne genaue Version, feste Breiten in der Handy-Fassung, automatische Weiterleitung.
+- **Eine Quelle für die erlaubten Server:** Die Prüfung und die CSP des Content-Hosts lesen dieselbe Liste `ARTIFACT_CDNS` (`api/src/domain/content.ts`); ein Test vergleicht auch die Liste im Prüfskript des Skills damit.
+- **Bildquellen bleiben offen:** `img-src` und `media-src` erlauben weiter jedes `https:`. Externe Bilder sind nur ein Hinweis mit den Servernamen (das Bild kann verschwinden; der fremde Server erfährt von jedem Aufruf die IP-Adresse der betrachtenden Person, wegen `Referrer-Policy: no-referrer` aber nicht die Adresse des Artefakts).
+- **SVG:** Hinweis bei Skripten, `on…`-Attributen und Verweisen auf fremde Server. **PDF:** Hinweis bei `/JavaScript` und `/OpenAction` im unkomprimierten Teil der Datei.
+- **Sichtbarkeit:** Den Bericht sehen nur Interne mit Recht „ansehen“ (Details des Artefakts, Liste nur mit Urteil, Antwort von `upload_version`). Externe sehen ihn nie.
+
+Grenzen: Die Suche ist bewusst einfach. Sie meldet auch Treffer in Kommentaren oder Texten (z. B. das Wort `localStorage` in einer eingebetteten Bibliothek, die es nie aufruft), und sie übersieht, was zusammengesetzt, verschleiert oder in komprimierten PDF-Objekten steht. „Keine Auffälligkeiten“ heißt deshalb nicht „geprüft und sicher“, und der Bericht ersetzt nicht den Blick in die Vorschau. Fassungen, die vor dem Bericht hochgeladen wurden, gelten als „nicht geprüft“, bis sie ersetzt werden; es gibt keine nachträgliche Prüfung des Bestands.
 
 ## 3. Mail
 
