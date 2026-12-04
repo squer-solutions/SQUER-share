@@ -26,7 +26,7 @@ Alles liegt in einer eigenen Ressourcengruppe; es gibt keine Verbindung zum SQUE
 
 | Ordner | Inhalt |
 |---|---|
-| `api/src/domain` | reine Regeln: Rollen aus Claims, Rechte je Artefakt (`access.ts`, `accessOf`), Frist des Papierkorbs (`trash.ts`), Gültigkeit von Freigaben, Wahl der Fassung (`variants.ts`), erlaubte Dateitypen, Header des Content-Hosts; `ports.ts` |
+| `api/src/domain` | reine Regeln: Rollen aus Claims, Rechte je Artefakt (`access.ts`, `accessOf`), Stufen der Mitglieder und Lesen älterer Einträge (`members.ts`), Frist des Papierkorbs (`trash.ts`), Gültigkeit von Freigaben, Wahl der Fassung (`variants.ts`), erlaubte Dateitypen, Header des Content-Hosts; `ports.ts` |
 | `api/src/services` | `guest.ts` (Liste, Öffnen mit Wahl der Fassung, Ticket und Aufruf), `admin.ts` (Artefakte, Fassungen, Freigaben, Ablauf, Widerruf, Einladungsprotokoll, Vorschau, Besitz), `members.ts` (intern teilen), `trash.ts` (Papierkorb, endgültiges Löschen), `overview.ts` (Externe, Interne), `content.ts` (Ticket → Datei); jede Funktion prüft das Recht über `accessOf` |
 | `api/src/store` | `azureStore.ts` (Tables und Blob mit verwalteter Identität), `memoryStore.ts` (Tests, lokal) |
 | `api/src/functions` | dünne HTTP-Routen unter `manage/…` (Azure Functions reserviert `admin`); Eingaben per zod (`api/src/contracts`); `mcp.ts` Endpunkt für Claude; `purge.ts` Timer für den Papierkorb |
@@ -39,9 +39,9 @@ Alles liegt in einer eigenen Ressourcengruppe; es gibt keine Verbindung zum SQUE
 
 ## 3. Abläufe
 
-**Rollen und Rechte** ([S-25](03-ENTSCHEIDUNGEN.md), [S-26](03-ENTSCHEIDUNGEN.md), Tabelle in [04 §1](04-SICHERHEIT.md)). Alle Mitarbeitenden (`employee`) kommen in die Verwaltung und sehen dort ihre eigenen Artefakte und die, die andere intern mit ihnen geteilt haben (Filter „Meine“, „Mit mir geteilt“). Admins (`share_admin`, App-Rolle `Share.Admin`) sehen zusätzlich „Alle“. Jedes Artefakt hat eine Besitzerin oder einen Besitzer und eine Liste interner Mitglieder mit „Lesen“ oder „Bearbeiten“ und optional „darf teilen“. Die Oberfläche zeigt nur die Knöpfe, die das Recht erlaubt; entscheidend ist die Prüfung in der API (`accessOf`). Externe dürfen nur lesen ([S-28](03-ENTSCHEIDUNGEN.md)).
+**Rollen und Rechte** ([S-25](03-ENTSCHEIDUNGEN.md), [S-26](03-ENTSCHEIDUNGEN.md), Tabelle in [04 §1](04-SICHERHEIT.md)). Alle Mitarbeitenden (`employee`) kommen in die Verwaltung und sehen dort ihre eigenen Artefakte und die, die andere intern mit ihnen geteilt haben (Filter „Meine“, „Mit mir geteilt“). Admins (`share_admin`, App-Rolle `Share.Admin`) sehen zusätzlich „Alle“. Jedes Artefakt hat eine Besitzerin oder einen Besitzer und eine Liste interner Mitglieder mit je einer von drei Stufen: „Lesen“, „Lesen + Teilen“ oder „Bearbeiten“ (enthält das Teilen). Die Oberfläche zeigt nur die Knöpfe, die das Recht erlaubt; entscheidend ist die Prüfung in der API (`accessOf`). Externe dürfen nur lesen ([S-28](03-ENTSCHEIDUNGEN.md)).
 
-**Intern teilen.** Im Abschnitt „Intern teilen“ einer Artefaktseite eine Adresse, „Lesen“ oder „Bearbeiten“ und „darf teilen“ wählen. Wer nur „darf teilen“ hat, gibt höchstens die eigenen Rechte weiter; Rechte ändern und entfernen dürfen Besitzer*in und Admins. Optional geht danach eine Mail aus dem eigenen Postfach mit Link `https://<portal>/admin/a/<id>` (Text sichtbar und änderbar, wie bei der Einladung). Admins übertragen den Besitz; die bisherige Besitzerin bleibt Mitglied mit „Bearbeiten“ und „darf teilen“.
+**Intern teilen.** Im Abschnitt „Intern teilen“ einer Artefaktseite eine Adresse und eine der drei Stufen wählen: „Lesen“, „Lesen + Teilen“ oder „Bearbeiten“. Mitglieder ab „Lesen + Teilen“ fügen weitere hinzu, höchstens mit der eigenen Stufe; Stufen ändern und Mitglieder entfernen dürfen Besitzer*in und Admins. Optional geht danach eine Mail aus dem eigenen Postfach mit Link `https://<portal>/admin/a/<id>` (Text sichtbar und änderbar, wie bei der Einladung). Admins übertragen den Besitz; die bisherige Besitzerin bleibt Mitglied mit „Bearbeiten“.
 
 **Löschen und Papierkorb** ([S-9](03-ENTSCHEIDUNGEN.md)). „Löschen“ verschiebt in den Papierkorb: Externe verlieren sofort den Zugriff, auch mit offenem Ticket. Die Seite „Papierkorb“ zeigt Besitzer*in, Mitgliedern mit „Bearbeiten“ und Admins die gelöschten Artefakte mit „wird endgültig gelöscht am …“ und „Wiederherstellen“. Die Timer-Function `purgeTrash` löscht täglich um 02:30 UTC alles, was 30 Tage im Papierkorb liegt, mit Freigaben, Einladungen, Aufrufen, Tickets und allen Blob-Versionen. Daneben bleibt „Archivieren“: offline für Externe ohne Frist, ohne Löschen.
 
@@ -66,7 +66,7 @@ Der Content-Host prüft bei jeder Auslieferung die Freigabe erneut. Ein Neuladen
 
 **Übersichten** ([S-17](03-ENTSCHEIDUNGEN.md), [S-13](03-ENTSCHEIDUNGEN.md)), für Mitarbeitende auf die Artefakte beschränkt, die sie sehen dürfen; Admins sehen alles:
 - **Externe:** je Adresse, wie viele Artefakte sie derzeit sieht und wann sie zuletzt geöffnet hat. Aufgeklappt stehen je Artefakt Status, Ablauf, Aufrufe und wer eingeladen hat.
-- **Interne:** je Person, was sie angelegt hat, wie viele aktive Freigaben sie vergeben und wie viele Einladungen sie gesendet hat. Aufgeklappt stehen die Artefakte mit „Besitzer*in“, „angelegt“, „Mitglied: Lesen/Bearbeiten“ oder „geteilt“.
+- **Interne:** je Person, was sie angelegt hat, wie viele aktive Freigaben sie vergeben und wie viele Einladungen sie gesendet hat. Aufgeklappt stehen die Artefakte mit „Besitzer*in“, „angelegt“, „Mitglied: Lesen“, „Mitglied: Lesen + Teilen“, „Mitglied: Bearbeiten“ oder „geteilt“.
 
 **Design.** Die Oberfläche folgt dem SQUER-Design des SQUER Boards: Schrift Museo Sans, Logo, Farben aus `web/src/styles/tokens.css`, Navy-Kopfzeile, hell und dunkel nach Systemeinstellung ([S-18](03-ENTSCHEIDUNGEN.md)).
 
@@ -74,7 +74,7 @@ Der Content-Host prüft bei jeder Auslieferung die Freigabe erneut. Ein Neuladen
 
 | Tabelle | Partition | Inhalt |
 |---|---|---|
-| `artifacts` | `artifact` | Titel und Beschreibung (DE, EN), Fassungen als JSON (Datei, Typ, Größe, hochgeladen von/am), angelegt/geändert von, archiviert am, Besitzer*in (`ownerEmail`; fehlt es, gilt `createdBy`), Mitglieder als JSON (`membersJson`: Adresse, Rechte, darf teilen, hinzugefügt von/am), gelöscht am/von (Papierkorb) |
+| `artifacts` | `artifact` | Titel und Beschreibung (DE, EN), Fassungen als JSON (Datei, Typ, Größe, hochgeladen von/am), angelegt/geändert von, archiviert am, Besitzer*in (`ownerEmail`; fehlt es, gilt `createdBy`), Mitglieder als JSON (`membersJson`: Adresse, Stufe `level` = `read`, `share` oder `edit`, hinzugefügt von/am; ältere Einträge mit `access` und `canShare` werden beim Lesen umgerechnet, `api/src/domain/members.ts`), gelöscht am/von (Papierkorb) |
 | `grants` | `grant` | Artefakt, E-Mail, Ablauf (leer = unbefristet), angelegt von, widerrufen am/von |
 | `views` | Artefakt-ID | Freigabe, Fassung, E-Mail, Zeitpunkt |
 | `invitations` | Artefakt-ID | Freigabe, E-Mail, gesendet am/von |

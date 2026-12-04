@@ -118,7 +118,7 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'get_artifact',
     title: 'Show artifact',
-    description: 'Shows one artifact: texts, versions, who it is shared with (status, expiry, views) and invitations.',
+    description: 'Shows one artifact: texts, versions, internal members with their level (read: view; share: view and share; edit: everything including share), the person\'s own rights, who outside it is shared with (status, expiry, views) and invitations.',
     input: z.object({ artifactId }),
     readOnly: true,
     run: (deps, principal, input) => admin.artifactDetails(deps, principal, input.artifactId),

@@ -190,7 +190,7 @@ export async function updateArtifact(
 
 /**
  * Admins hand an artifact to another internal address. The previous owner stays a member with
- * every right a member can have, so nobody loses access by surprise.
+ * the highest level ("edit"), so nobody loses access by surprise.
  */
 export async function changeOwner(deps: AdminDeps, principal: Principal, artifactId: string, email: string): Promise<Artifact> {
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'manageMembers');
@@ -199,7 +199,7 @@ export async function changeOwner(deps: AdminDeps, principal: Principal, artifac
   if (!isValidEmail(owner)) throw new ShareError('invalid', 'invalid e-mail address');
   if (owner === artifact.ownerEmail) return artifact;
   const now = deps.clock.now().toISOString();
-  const previous = { email: artifact.ownerEmail, access: 'edit' as const, canShare: true, addedAt: now, addedBy: principal.email };
+  const previous = { email: artifact.ownerEmail, level: 'edit' as const, addedAt: now, addedBy: principal.email };
   const updated: Artifact = {
     ...artifact,
     ownerEmail: owner,

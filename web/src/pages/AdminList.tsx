@@ -125,7 +125,7 @@ export function AdminList({ admin }: { admin: boolean }) {
                   <td className="small">
                     <span className="muted">{item.ownerEmail}</span>{' '}
                     {!admin && !item.access.owner && item.access.edit && <span className="tag brand">{t('memberAccess_edit')}</span>}
-                    {!admin && !item.access.owner && !item.access.edit && <span className="tag">{t('memberAccess_read')}</span>}
+                    {!admin && !item.access.owner && !item.access.edit && <span className="tag">{t(item.access.share ? 'memberAccess_share' : 'memberAccess_read')}</span>}
                   </td>
                 </tr>
               ))}

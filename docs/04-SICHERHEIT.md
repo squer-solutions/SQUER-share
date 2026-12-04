@@ -14,14 +14,16 @@
 
 Rechte je Artefakt (`accessOf` in `api/src/domain/access.ts`; jede Funktion der Verwaltung und jedes Werkzeug des Connectors prüft darüber):
 
-| Recht | Admin | Besitzer*in | Mitglied „Bearbeiten“ | Mitglied „Lesen“ | „darf teilen“ zusätzlich | andere Mitarbeitende | Externe |
+| Recht | Admin | Besitzer*in | Mitglied „Bearbeiten“ (`edit`) | Mitglied „Lesen + Teilen“ (`share`) | Mitglied „Lesen“ (`read`) | andere Mitarbeitende | Externe |
 |---|---|---|---|---|---|---|---|
-| ansehen (Details, Fassungen, Freigaben, Aufrufe, Vorschau) | ja | ja | ja | ja | – | nein („nicht gefunden“) | nein |
-| bearbeiten (Texte, Fassungen, Archivieren) | ja | ja | ja | nein | – | nein | nein |
-| löschen (Papierkorb) und wiederherstellen | ja | ja | ja | nein | – | nein | nein |
-| teilen: Mitglieder hinzufügen, extern einladen, Ablauf ändern, widerrufen | ja | ja | nein | nein | ja; intern höchstens mit den eigenen Rechten | nein | nein |
-| Rechte anderer ändern, Mitglieder entfernen | ja | ja | nein | nein | nein | nein | nein |
+| ansehen (Details, Fassungen, Freigaben, Aufrufe, Vorschau) | ja | ja | ja | ja | ja | nein („nicht gefunden“) | nein |
+| teilen: Mitglieder hinzufügen, extern einladen, Ablauf ändern, widerrufen | ja | ja | ja; intern bis „Bearbeiten“ | ja; intern bis „Lesen + Teilen“ | nein | nein | nein |
+| bearbeiten (Texte, Fassungen, Archivieren) | ja | ja | ja | nein | nein | nein | nein |
+| löschen (Papierkorb) und wiederherstellen | ja | ja | ja | nein | nein | nein | nein |
+| Stufen anderer ändern, Mitglieder entfernen | ja | ja | nein | nein | nein | nein | nein |
 | Besitz übertragen | ja | nein | nein | nein | nein | nein | nein |
+
+Die drei Stufen bauen aufeinander auf ([S-26](03-ENTSCHEIDUNGEN.md)): jede enthält die darunter, „Bearbeiten“ also immer auch das Teilen. Mitglieder vergeben höchstens die eigene Stufe und nur an Adressen, die noch kein Mitglied sind (`mayAddMember`).
 
 Ein Artefakt im Papierkorb sehen nur, wer es löschen darf, und dort ist nur „Wiederherstellen“ möglich.
 

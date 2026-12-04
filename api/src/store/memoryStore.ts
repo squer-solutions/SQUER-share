@@ -1,6 +1,13 @@
+import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
 import type { VariantKey } from '../domain/variants.js';
+
+/** A copy with the members in the current format, as the Azure store reads them (domain/members.ts). */
+function read(artifact: Artifact): Artifact {
+  const copy = structuredClone(artifact);
+  return { ...copy, members: membersFromRecords(copy.members) };
+}
 
 /** In-memory store for tests, local development (SHARE_STORE=memory) and the demo. Never used in Azure. */
 export class MemoryStore implements ShareStore {
@@ -11,9 +18,9 @@ export class MemoryStore implements ShareStore {
   private readonly tickets = new Map<string, ContentTicket>();
   private readonly files = new Map<string, StoredFile>();
 
-  async getArtifact(id: string) { const found = this.artifacts.get(id); return found && structuredClone(found); }
-  async listArtifacts() { return [...this.artifacts.values()].map((item) => structuredClone(item)); }
-  async putArtifact(artifact: Artifact) { this.artifacts.set(artifact.id, structuredClone(artifact)); }
+  async getArtifact(id: string) { const found = this.artifacts.get(id); return found && read(found); }
+  async listArtifacts() { return [...this.artifacts.values()].map(read); }
+  async putArtifact(artifact: Artifact) { this.artifacts.set(artifact.id, read(artifact)); }
 
   async getGrant(id: string) { return this.grants.get(id); }
   async listGrantsByArtifact(artifactId: string) {

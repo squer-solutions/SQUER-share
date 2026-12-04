@@ -19,7 +19,7 @@ async function world() {
   await adminService.uploadFile(deps, employee, own.id, 'de-desktop', 'e.html', html);
   const shared = await adminService.createArtifact(deps, colleague, { title: 'Geteilt', description: '' });
   await adminService.uploadFile(deps, colleague, shared.id, 'de-desktop', 's.html', html);
-  await addMember(deps, colleague, shared.id, { email: employee.email, access: 'read', canShare: false });
+  await addMember(deps, colleague, shared.id, { email: employee.email, level: 'read' });
   const foreign = await adminService.createArtifact(deps, colleague, { title: 'Fremd', description: '' });
   return { deps, own, shared, foreign };
 }
@@ -60,7 +60,7 @@ describe('lists per role', () => {
     const ben = internals.find((item) => item.email === colleague.email);
     expect(ben?.activities.map((item) => item.artifactTitle).sort()).toEqual(['Geteilt']);
     const eva = internals.find((item) => item.email === employee.email);
-    expect(eva?.activities.find((item) => item.artifactTitle === 'Geteilt')?.memberAccess).toBe('read');
+    expect(eva?.activities.find((item) => item.artifactTitle === 'Geteilt')?.memberLevel).toBe('read');
     expect(await externalOverview(deps.store, deps.clock, guest)).toEqual([]);
   });
 });
@@ -75,55 +75,64 @@ describe('rights of members', () => {
       .rejects.toMatchObject({ code: 'forbidden' });
     expect(await adminService.previewTicket(deps, employee, shared.id, 'de-desktop')).toContain('/api/content/');
 
-    await changeMember(deps, colleague, shared.id, { email: employee.email, access: 'edit', canShare: false });
-    expect((await adminService.updateArtifact(deps, employee, shared.id, { title: 'Neu' })).title).toBe('Neu');
-    await expect(adminService.grantAccess(deps, employee, shared.id, { email: guest.email, expiresAt: null }))
-      .rejects.toMatchObject({ code: 'forbidden' });
-
-    await changeMember(deps, colleague, shared.id, { email: employee.email, access: 'edit', canShare: true });
+    await changeMember(deps, colleague, shared.id, { email: employee.email, level: 'share' });
+    await expect(adminService.updateArtifact(deps, employee, shared.id, { title: 'x' })).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(moveToTrash(deps, employee, shared.id)).rejects.toMatchObject({ code: 'forbidden' });
     const grant = await adminService.grantAccess(deps, employee, shared.id, { email: guest.email, expiresAt: null });
     await adminService.recordInvitation(deps, employee, shared.id, grant.id);
     await adminService.changeExpiry(deps, employee, shared.id, grant.id, null);
     expect((await adminService.revokeGrant(deps, employee, shared.id, grant.id)).revokedBy).toBe(employee.email);
+
+    const changed = await changeMember(deps, colleague, shared.id, { email: employee.email, level: 'edit' });
+    expect(changed.members).toEqual([expect.objectContaining({ email: employee.email, level: 'edit', addedBy: colleague.email })]);
+    expect(Object.keys(changed.members[0] ?? {}).sort()).toEqual(['addedAt', 'addedBy', 'email', 'level']);
+    expect((await adminService.updateArtifact(deps, employee, shared.id, { title: 'Neu' })).title).toBe('Neu');
+    // "edit" always includes sharing.
+    await adminService.grantAccess(deps, employee, shared.id, { email: 'zweite@example.com', expiresAt: null });
+    await addMember(deps, employee, shared.id, { email: outsider.email, level: 'edit' });
+    await expect(changeMember(deps, employee, shared.id, { email: outsider.email, level: 'read' })).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(removeMember(deps, employee, shared.id, outsider.email)).rejects.toMatchObject({ code: 'forbidden' });
+    await moveToTrash(deps, employee, shared.id);
   });
 
-  it('lets sharing members add with at most their own rights, but not change or remove others', async () => {
+  it('lets sharing members add with at most their own level, but not change or remove others', async () => {
     const { deps, shared } = await world();
-    await changeMember(deps, colleague, shared.id, { email: employee.email, access: 'read', canShare: true });
-    await addMember(deps, employee, shared.id, { email: outsider.email, access: 'read', canShare: false });
+    await changeMember(deps, colleague, shared.id, { email: employee.email, level: 'share' });
+    await addMember(deps, employee, shared.id, { email: outsider.email, level: 'read' });
     expect((await adminService.artifactDetails(deps, outsider, shared.id)).access.edit).toBe(false);
-    await expect(addMember(deps, employee, shared.id, { email: 'neu@squer.io', access: 'edit', canShare: false }))
+    await expect(addMember(deps, employee, shared.id, { email: 'neu@squer.io', level: 'edit' }))
       .rejects.toMatchObject({ code: 'forbidden' });
-    await expect(addMember(deps, employee, shared.id, { email: outsider.email, access: 'read', canShare: true }))
+    await addMember(deps, employee, shared.id, { email: 'auch-teilen@squer.io', level: 'share' });
+    await expect(addMember(deps, employee, shared.id, { email: outsider.email, level: 'share' }))
       .rejects.toMatchObject({ code: 'forbidden' });
-    await expect(changeMember(deps, employee, shared.id, { email: outsider.email, access: 'read', canShare: true }))
+    await expect(changeMember(deps, employee, shared.id, { email: outsider.email, level: 'share' }))
       .rejects.toMatchObject({ code: 'forbidden' });
     await expect(removeMember(deps, employee, shared.id, outsider.email)).rejects.toMatchObject({ code: 'forbidden' });
-    await expect(addMember(deps, outsider, shared.id, { email: 'x@squer.io', access: 'read', canShare: false }))
+    await expect(addMember(deps, outsider, shared.id, { email: 'x@squer.io', level: 'read' }))
       .rejects.toMatchObject({ code: 'forbidden' });
   });
 
   it('lets owner and admins change and remove members; validates input', async () => {
     const { deps, shared } = await world();
-    await addMember(deps, admin, shared.id, { email: outsider.email, access: 'edit', canShare: true });
+    await addMember(deps, admin, shared.id, { email: outsider.email, level: 'edit' });
     await removeMember(deps, colleague, shared.id, outsider.email);
     await expect(adminService.artifactDetails(deps, outsider, shared.id)).rejects.toMatchObject({ code: 'not_found' });
-    await expect(addMember(deps, colleague, shared.id, { email: 'kein-mail', access: 'read', canShare: false }))
+    await expect(addMember(deps, colleague, shared.id, { email: 'kein-mail', level: 'read' }))
       .rejects.toMatchObject({ code: 'invalid' });
-    await expect(addMember(deps, colleague, shared.id, { email: colleague.email, access: 'read', canShare: false }))
+    await expect(addMember(deps, colleague, shared.id, { email: colleague.email, level: 'read' }))
       .rejects.toMatchObject({ code: 'invalid' });
     await expect(removeMember(deps, colleague, shared.id, 'nobody@squer.io')).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('never lets an external address entered as member act, and keeps guests read-only', async () => {
     const { deps, own } = await world();
-    await addMember(deps, employee, own.id, { email: guest.email, access: 'edit', canShare: true });
+    await addMember(deps, employee, own.id, { email: guest.email, level: 'edit' });
     await adminService.grantAccess(deps, employee, own.id, { email: guest.email, expiresAt: null });
     await expect(adminService.artifactDetails(deps, guest, own.id)).rejects.toMatchObject({ code: 'not_found' });
     await expect(adminService.updateArtifact(deps, guest, own.id, { title: 'x' })).rejects.toMatchObject({ code: 'not_found' });
     await expect(adminService.uploadFile(deps, guest, own.id, 'de-desktop', 'x.html', html)).rejects.toMatchObject({ code: 'not_found' });
     await expect(moveToTrash(deps, guest, own.id)).rejects.toMatchObject({ code: 'not_found' });
-    await expect(addMember(deps, guest, own.id, { email: 'x@squer.io', access: 'read', canShare: false })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(addMember(deps, guest, own.id, { email: 'x@squer.io', level: 'read' })).rejects.toMatchObject({ code: 'not_found' });
     await expect(adminService.grantAccess(deps, guest, own.id, { email: 'x@example.com', expiresAt: null })).rejects.toMatchObject({ code: 'not_found' });
     await expect(adminService.createArtifact(deps, guest, { title: 'x', description: '' })).rejects.toMatchObject({ code: 'forbidden' });
     // Reading what is granted still works.
@@ -135,6 +144,7 @@ describe('rights of members', () => {
     await expect(adminService.changeOwner(deps, employee, own.id, colleague.email)).rejects.toMatchObject({ code: 'forbidden' });
     const changed = await adminService.changeOwner(deps, admin, own.id, colleague.email);
     expect(changed.ownerEmail).toBe(colleague.email);
+    expect(changed.members).toEqual([expect.objectContaining({ email: employee.email, level: 'edit', addedBy: admin.email })]);
     expect((await adminService.artifactDetails(deps, employee, own.id)).access).toMatchObject({ edit: true, share: true, owner: false });
   });
 });
@@ -166,7 +176,7 @@ describe('trash', () => {
 
   it('shows the trash only to owner, editors and admins', async () => {
     const { deps, shared } = await world();
-    await addMember(deps, colleague, shared.id, { email: outsider.email, access: 'edit', canShare: false });
+    await addMember(deps, colleague, shared.id, { email: outsider.email, level: 'edit' });
     await moveToTrash(deps, outsider, shared.id);
     expect(await listTrash(deps, employee)).toEqual([]);
     await expect(adminService.artifactDetails(deps, employee, shared.id)).rejects.toMatchObject({ code: 'not_found' });

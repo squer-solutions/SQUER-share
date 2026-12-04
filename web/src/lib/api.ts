@@ -1,6 +1,6 @@
 import type {
   Artifact, ArtifactDetails, ArtifactSummary, Device, ExternalPerson, Grant, GuestArtifact, InternalPerson, Language, ListFilter, Me,
-  MemberAccess, OpenedArtifact, TrashItem, VariantKey,
+  MemberLevel, OpenedArtifact, TrashItem, VariantKey,
 } from './types.js';
 
 export class ApiError extends Error {
@@ -51,8 +51,7 @@ export interface ArtifactTexts {
 
 export interface MemberInput {
   email: string;
-  access: MemberAccess;
-  canShare: boolean;
+  level: MemberLevel;
 }
 
 export const adminApi = {

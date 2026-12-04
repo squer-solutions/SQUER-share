@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { formatDate, useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
-import type { Access, Artifact, ArtifactMember, MemberAccess } from '../lib/types.js';
+import { MEMBER_LEVELS, type Access, type Artifact, type ArtifactMember, type MemberLevel } from '../lib/types.js';
 import { MemberMailDialog } from './MemberMailDialog.js';
 
 interface Props {
@@ -13,16 +13,21 @@ interface Props {
 }
 
 /**
- * Internal sharing. Owner and admins add, change and remove members; members who may share add
- * new ones with at most their own rights. The API checks the same (api/src/services/members.ts).
+ * Internal sharing with three levels (read < share < edit). Owner and admins add, change and remove
+ * members; members with "share" or "edit" add new ones with at most their own level. The API
+ * checks the same (api/src/services/members.ts).
  */
+function toLevel(value: string): MemberLevel {
+  return MEMBER_LEVELS.find((level) => level === value) ?? 'read';
+}
+
 export function Members({ artifact, access, senderEmail, admin, onChanged }: Props) {
   const { t, language } = useI18n();
   const own = artifact.members.find((item) => item.email === senderEmail);
-  const maxAccess: MemberAccess = access.manageMembers || own?.access === 'edit' ? 'edit' : 'read';
+  const maxLevel: MemberLevel = access.manageMembers ? 'edit' : own?.level ?? 'read';
+  const offered = MEMBER_LEVELS.slice(0, MEMBER_LEVELS.indexOf(maxLevel) + 1);
   const [email, setEmail] = useState('');
-  const [rights, setRights] = useState<MemberAccess>('read');
-  const [canShare, setCanShare] = useState(false);
+  const [level, setLevel] = useState<MemberLevel>('read');
   const [notify, setNotify] = useState(true);
   const [failed, setFailed] = useState(false);
   const [mailTo, setMailTo] = useState<ArtifactMember | null>(null);
@@ -42,7 +47,7 @@ export function Members({ artifact, access, senderEmail, admin, onChanged }: Pro
 
   async function add(event: FormEvent) {
     event.preventDefault();
-    const member = { email: email.trim().toLowerCase(), access: rights, canShare };
+    const member = { email: email.trim().toLowerCase(), level };
     if (!(await run(() => adminApi.addMember(artifact.id, member)))) return;
     if (notify) setMailTo({ ...member, addedAt: '', addedBy: senderEmail });
     setEmail('');
@@ -59,12 +64,11 @@ export function Members({ artifact, access, senderEmail, admin, onChanged }: Pro
       <div className="panel-head"><h2>{t('membersSection')}</h2></div>
       <p className="small muted">{t('membersHint')}</p>
       <div className="tablewrap"><table>
-        <thead><tr><th>{t('membersColPerson')}</th><th>{t('membersColAccess')}</th><th>{t('membersColShare')}</th><th /></tr></thead>
+        <thead><tr><th>{t('membersColPerson')}</th><th>{t('membersColAccess')}</th><th /></tr></thead>
         <tbody>
           <tr>
             <td><strong>{artifact.ownerEmail}</strong></td>
             <td><span className="tag brand">{t('membersOwner')}</span></td>
-            <td>{t('yes')}</td>
             <td />
           </tr>
           {artifact.members.map((member) => (
@@ -75,18 +79,11 @@ export function Members({ artifact, access, senderEmail, admin, onChanged }: Pro
               </td>
               <td>
                 {access.manageMembers ? (
-                  <select aria-label={t('membersColAccess')} value={member.access}
-                    onChange={(e) => void run(() => adminApi.changeMember(artifact.id, { ...member, access: e.target.value === 'edit' ? 'edit' : 'read' }))}>
-                    <option value="read">{t('memberAccess_read')}</option>
-                    <option value="edit">{t('memberAccess_edit')}</option>
+                  <select aria-label={t('membersColAccess')} value={member.level}
+                    onChange={(e) => void run(() => adminApi.changeMember(artifact.id, { email: member.email, level: toLevel(e.target.value) }))}>
+                    {MEMBER_LEVELS.map((item) => <option key={item} value={item}>{t(`memberAccess_${item}`)}</option>)}
                   </select>
-                ) : t(`memberAccess_${member.access}`)}
-              </td>
-              <td>
-                {access.manageMembers ? (
-                  <input type="checkbox" aria-label={t('membersColShare')} checked={member.canShare}
-                    onChange={(e) => void run(() => adminApi.changeMember(artifact.id, { ...member, canShare: e.target.checked }))} />
-                ) : (member.canShare ? t('yes') : t('no'))}
+                ) : t(`memberAccess_${member.level}`)}
               </td>
               <td>
                 {access.manageMembers && (
@@ -104,11 +101,9 @@ export function Members({ artifact, access, senderEmail, admin, onChanged }: Pro
         <form className="row" onSubmit={add}>
           <input type="email" required placeholder={t('membersEmail')} aria-label={t('membersEmail')} value={email}
             onChange={(e) => setEmail(e.target.value)} style={{ flex: '1 1 220px' }} />
-          <select aria-label={t('membersColAccess')} value={rights} onChange={(e) => setRights(e.target.value === 'edit' ? 'edit' : 'read')}>
-            <option value="read">{t('memberAccess_read')}</option>
-            {maxAccess === 'edit' && <option value="edit">{t('memberAccess_edit')}</option>}
+          <select aria-label={t('membersColAccess')} value={level} onChange={(e) => setLevel(toLevel(e.target.value))}>
+            {offered.map((item) => <option key={item} value={item}>{t(`memberAccess_${item}`)}</option>)}
           </select>
-          <label className="row small"><input type="checkbox" checked={canShare} onChange={(e) => setCanShare(e.target.checked)} />{t('membersCanShare')}</label>
           <label className="row small"><input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />{t('membersNotify')}</label>
           <button className="btn primary">{t('membersAdd')}</button>
         </form>
