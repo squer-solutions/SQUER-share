@@ -1,6 +1,6 @@
 # Betrieb
 
-> **Status:** Gültig · Stand 04.12.2026 · Einrichtung, Einstellungen, Auslieferung und Abnahme. Schritte 1–9 ausgeführt (§2a); Domain, erste Auslieferung, Abnahme und Claude offen.
+> **Status:** Gültig · Stand 04.12.2026 · Einrichtung, Einstellungen, Auslieferung und Abnahme. Schritte 1–11 ausgeführt (§2a); Abnahme, Connector in Claude und Branding offen.
 
 ## 1. Grundsatz
 
@@ -37,14 +37,16 @@ Ausgeführt am 04.12.2026. Alle Werte sind Konfiguration, keine Secrets.
 | Function App (Content-Host, Connector) | `func-share-5jjzkra7`, `https://func-share-5jjzkra7.azurewebsites.net` |
 | Key Vault | `kv-share-5jjzkra7tst3c`; Secrets `aad-client-secret`, `externalid-client-secret`, gültig bis 04.12.2027 |
 | Speicherkonto | `stshare5jjzkra7tst3c` |
-| External-ID-Mandant | `squershare.onmicrosoft.com`, ID `41b6d819-cc76-4455-8636-b48c1289f59a`; Benutzerflow „SQUER Share – E-Mail mit Einmalcode“ |
+| External-ID-Mandant | `squershare.onmicrosoft.com`, ID `41b6d819-cc76-4455-8636-b48c1289f59a`; Benutzerflow „SQUER Share – E-Mail mit Einmalcode“ ohne Selbstregistrierung |
 | App „SQUER Share“ (External ID) | Client-ID `1e48aba7-2231-4f0f-9968-05bdabf876c7` |
 | App „SQUER Share“ (SQUER-Mandant) | Client-ID `3786ac25-6395-4a12-9917-640e803a656f`; `Share.Admin`: Johannes |
 | App „SQUER Share MCP“ (SQUER-Mandant) | Client-ID `cd824dbc-00bc-42e3-a26b-e7f7c5ad289d`, App-ID-URI `api://cd824dbc-00bc-42e3-a26b-e7f7c5ad289d`; `Share.Admin`: Johannes |
-| Identität der CD | `id-share-cd`, Client-ID `484d7db9-aebc-4fd9-9677-4d889c2ba867`; Subject `repo:squer-solutions/SQUER-share:environment:production` |
+| App „SQUER Share Gastkonten“ (SQUER-Mandant, mehrinstanzenfähig) | Client-ID `4efd2566-9dbb-47bd-bf5f-719f6baf776d`; föderierte Anmeldung von `id-share`; `User.ReadWrite.All` nur im Mandanten `squershare` |
+| Domain | `https://share.squer.io` (CNAME bei GoDaddy, Zertifikat DigiCert bis 04.06.2027); Redirect-URIs für Domain und Standard-Hostname |
+| Identität der CD | `id-share-cd`, Client-ID `484d7db9-aebc-4fd9-9677-4d889c2ba867`; Subject `repo:squer-solutions@52717572/SQUER-share@1483825080:environment:production` (die Organisation nutzt ein OIDC-Subject mit festen IDs) |
 | GitHub | Environment `production` (nur `main`), Variablen aus §4 gesetzt |
 
-Johannes hat zusätzlich die Rolle Key Vault Secrets Officer auf dem Key Vault, um die Secrets zu erneuern. Offen: Branding des Anmeldedialogs (S-11), Domain (§8), Abnahme (§6), Claude (§7).
+Johannes hat zusätzlich die Rolle Key Vault Secrets Officer auf dem Key Vault, um die Secrets zu erneuern. Offen: Branding des Anmeldedialogs (S-11; per Azure CLI nicht möglich, im Entra Admin Center setzen), Abnahme (§6), Connector in Claude (§7).
 
 ## 3. Einstellungen der Function App
 
