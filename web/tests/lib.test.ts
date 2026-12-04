@@ -19,7 +19,7 @@ describe('router', () => {
     expect(parseRoute(`/a/${ID}/oeffnen/fr`)).toEqual({ page: 'unknown' });
     expect(parseRoute(`/admin/a/${ID}/vorschau/de-mobile`)).toEqual({ page: 'adminPreview', id: ID, variant: 'de-mobile' });
     expect(parseRoute(`/admin/a/${ID}/vorschau/de-tablet`)).toEqual({ page: 'unknown' });
-    expect(parseRoute('/admin')).toEqual({ page: 'adminList' });
+    expect(parseRoute('/admin')).toEqual({ page: 'adminList', place: { kind: 'mine' } });
     expect(parseRoute(`/admin/a/${ID}`)).toEqual({ page: 'adminArtifact', id: ID });
     expect(parseRoute('/admin/externe')).toEqual({ page: 'externals' });
     expect(parseRoute('/admin/interne')).toEqual({ page: 'internals' });

@@ -1,0 +1,98 @@
+import { useState, type FormEvent } from 'react';
+import { Avatars } from '../components/Avatars.js';
+import { Icon } from '../components/Icon.js';
+import { useI18n } from '../i18n/index.js';
+import { adminApi, ApiError } from '../lib/api.js';
+import { displayName } from '../lib/places.js';
+import { MEMBER_LEVELS, type MemberLevel, type WorkspaceView } from '../lib/types.js';
+
+interface Props {
+  workspace: WorkspaceView;
+  myEmail: string;
+  onChanged(): void;
+  onClose(): void;
+}
+
+function toLevel(value: string): MemberLevel {
+  return MEMBER_LEVELS.find((level) => level === value) ?? 'read';
+}
+
+/**
+ * "Share workspace": its members with one of the three levels. Members with "edit" and admins add,
+ * change and remove; everybody else only sees the list. The API refuses to leave the workspace
+ * without a member with "edit" (api/src/services/workspaces.ts).
+ */
+export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Props) {
+  const { t } = useI18n();
+  const manage = workspace.level === 'edit';
+  const [email, setEmail] = useState('');
+  const [level, setLevel] = useState<MemberLevel>('read');
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function run(action: () => Promise<unknown>): Promise<boolean> {
+    setProblem(null);
+    try {
+      await action();
+      onChanged();
+      return true;
+    } catch (error) {
+      // 400 here means the last member with "edit" would be gone.
+      setProblem(t(error instanceof ApiError && error.status === 400 ? 'wsLastEditor' : 'error'));
+      return false;
+    }
+  }
+
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    if (await run(() => adminApi.setWorkspaceMember(workspace.id, { email: email.trim().toLowerCase(), level }))) setEmail('');
+  }
+
+  const title = t('wsShareTitle', { name: workspace.name });
+  return (
+    <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="panel">
+        <div className="dialog-head">
+          <h2>{title}</h2>
+          <button type="button" className="dots" aria-label={t('shareDone')} onClick={onClose}><Icon name="close" /></button>
+        </div>
+        {manage && (
+          <form className="row" onSubmit={add}>
+            <input type="email" required placeholder={t('membersEmail')} aria-label={t('membersEmail')} value={email}
+              onChange={(e) => setEmail(e.target.value)} style={{ flex: '1 1 220px' }} />
+            <select aria-label={t('membersColAccess')} value={level} onChange={(e) => setLevel(toLevel(e.target.value))}>
+              {MEMBER_LEVELS.map((item) => <option key={item} value={item}>{t(`memberAccess_${item}`)}</option>)}
+            </select>
+            <button className="btn primary">{t('membersAdd')}</button>
+          </form>
+        )}
+        <p className="small muted">{t('wsShareHint')}</p>
+        <ul className="people">
+          {workspace.members.map((member) => (
+            <li key={member.email}>
+              <Avatars emails={[member.email]} />
+              <span className="people-name">
+                <strong>{displayName(member.email)}{member.email === myEmail ? ` (${t('wsYou')})` : ''}</strong>
+                <span className="small muted">{member.email}</span>
+              </span>
+              {manage ? (
+                <>
+                  <select aria-label={t('membersColAccess')} value={member.level}
+                    onChange={(e) => void run(() => adminApi.setWorkspaceMember(workspace.id, { email: member.email, level: toLevel(e.target.value) }))}>
+                    {MEMBER_LEVELS.map((item) => <option key={item} value={item}>{t(`memberAccess_${item}`)}</option>)}
+                  </select>
+                  <button type="button" className="dots" aria-label={t('membersRemove')} title={t('membersRemove')}
+                    onClick={() => { if (window.confirm(t('membersRemoveConfirm', { email: member.email }))) void run(() => adminApi.removeWorkspaceMember(workspace.id, member.email)); }}>
+                    <Icon name="close" />
+                  </button>
+                </>
+              ) : <span className="small muted">{t(`memberAccess_${member.level}`)}</span>}
+            </li>
+          ))}
+        </ul>
+        {!manage && <p className="small muted">{t('wsReadOnly')}</p>}
+        {problem && <p className="error">{problem}</p>}
+        <div className="actions end"><button type="button" className="btn primary" onClick={onClose}>{t('shareDone')}</button></div>
+      </div>
+    </div>
+  );
+}

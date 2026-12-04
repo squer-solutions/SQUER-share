@@ -11,14 +11,12 @@ import { Externals } from './pages/Externals.js';
 import { GuestList } from './pages/GuestList.js';
 import { Internals } from './pages/Internals.js';
 import { Login, NoAccess } from './pages/Login.js';
-import { Trash } from './pages/Trash.js';
 import { Viewer } from './pages/Viewer.js';
 
 const ADMIN_NAV = [
-  { path: '/admin', label: 'navArtifacts', pages: ['adminList', 'adminArtifact'] },
+  { path: '/admin', label: 'navArtifacts', pages: ['adminList', 'adminArtifact', 'trash'] },
   { path: '/admin/externe', label: 'navExternals', pages: ['externals'] },
   { path: '/admin/interne', label: 'navInternals', pages: ['internals'] },
-  { path: '/admin/papierkorb', label: 'navTrash', pages: ['trash'] },
 ] as const;
 
 function roleLabel(me: Me): 'roleAdmin' | 'roleEmployee' | 'roleGuest' | undefined {
@@ -76,11 +74,12 @@ function Page({ me, route }: { me: Me; route: Route }) {
       return <Viewer key={`${route.id}/${route.variant}`} id={route.id} internal
         initialLanguage={languageOf(route.variant)} initialDevice={deviceOf(route.variant)} />;
     }
-    if (route.page === 'adminArtifact') return <AdminArtifact id={route.id} me={me} />;
+    if (route.page === 'adminArtifact') return <AdminArtifact key={route.id} id={route.id} me={me} {...(route.view ? { view: route.view } : {})} />;
     if (route.page === 'externals') return <Externals me={me} />;
     if (route.page === 'internals') return <Internals />;
-    if (route.page === 'trash') return <Trash />;
-    return <AdminList admin={isAdmin(me)} />;
+    // The trash is one of the places of the artifact area; its page is embedded there.
+    if (route.page === 'trash') return <AdminList place={{ kind: 'trash' }} me={me} />;
+    return <AdminList place={route.page === 'adminList' ? route.place : { kind: 'mine' }} me={me} />;
   }
   if (guest) return <GuestList />;
   return <NoAccess />;
