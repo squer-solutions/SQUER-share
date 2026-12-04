@@ -6,13 +6,13 @@ import type { VariantKey } from '../domain/variants.js';
 export class MemoryStore implements ShareStore {
   private readonly artifacts = new Map<string, Artifact>();
   private readonly grants = new Map<string, Grant>();
-  private readonly views: ViewEvent[] = [];
-  private readonly invitations: Invitation[] = [];
+  private views: ViewEvent[] = [];
+  private invitations: Invitation[] = [];
   private readonly tickets = new Map<string, ContentTicket>();
   private readonly files = new Map<string, StoredFile>();
 
-  async getArtifact(id: string) { return this.artifacts.get(id); }
-  async listArtifacts() { return [...this.artifacts.values()]; }
+  async getArtifact(id: string) { const found = this.artifacts.get(id); return found && structuredClone(found); }
+  async listArtifacts() { return [...this.artifacts.values()].map((item) => structuredClone(item)); }
   async putArtifact(artifact: Artifact) { this.artifacts.set(artifact.id, structuredClone(artifact)); }
 
   async getGrant(id: string) { return this.grants.get(id); }
@@ -37,6 +37,24 @@ export class MemoryStore implements ShareStore {
 
   async putTicket(ticket: ContentTicket) { this.tickets.set(ticket.token, { ...ticket }); }
   async getTicket(token: string) { return this.tickets.get(token); }
+
+  async deleteArtifact(id: string) { this.artifacts.delete(id); }
+  async deleteGrantsByArtifact(artifactId: string) {
+    for (const grant of [...this.grants.values()]) if (grant.artifactId === artifactId) this.grants.delete(grant.id);
+  }
+  async deleteViewsByArtifact(artifactId: string) { this.views = this.views.filter((view) => view.artifactId !== artifactId); }
+  async deleteInvitationsByArtifact(artifactId: string) {
+    this.invitations = this.invitations.filter((item) => item.artifactId !== artifactId);
+  }
+  async deleteTicketsByArtifact(artifactId: string) {
+    for (const ticket of [...this.tickets.values()]) if (ticket.artifactId === artifactId) this.tickets.delete(ticket.token);
+  }
+  async deleteFiles(artifactId: string) {
+    for (const key of [...this.files.keys()]) if (key.startsWith(`${artifactId}/`)) this.files.delete(key);
+  }
+
+  /** Number of stored files; tests check the final deletion with it. */
+  fileCount(): number { return this.files.size; }
 
   async putFile(artifactId: string, variant: VariantKey, file: StoredFile) { this.files.set(`${artifactId}/${variant}`, file); }
   async getFile(artifactId: string, variant: VariantKey) { return this.files.get(`${artifactId}/${variant}`); }

@@ -34,7 +34,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .topnav button { border: 0; background: transparent; color: var(--hdr-muted); padding: 6px 12px; border-radius: var(--r-btn); cursor: pointer; font-weight: var(--fw-medium); }
 .topnav button:hover { color: var(--hdr-fg); background: var(--hdr-active); }
 .topnav button.on { color: #fff; background: var(--primary-700); }
-.topbar .who { color: var(--hdr-muted); font-size: 12px; }
+.topbar .who { color: var(--hdr-muted); font-size: 12px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.topbar .who-email { color: var(--hdr-fg); overflow-wrap: anywhere; }
+.topbar .who-role { padding: 0 6px; border-radius: var(--r); background: var(--hdr-active); color: var(--hdr-fg); font-size: 11px; line-height: 16px; }
 .topbar a, .topbar .linkish { color: var(--hdr-link); background: none; border: 0; cursor: pointer; padding: 0; font-size: 13px; }
 
 /* Layout */
@@ -126,11 +128,16 @@ iframe.viewer { width: 100%; height: calc(100vh - 190px); min-height: 480px; bor
 .dialog { position: fixed; inset: 0; background: rgba(16, 24, 40, 0.45); display: flex; align-items: center; justify-content: center; padding: var(--space-4); z-index: 20; }
 .dialog .panel { width: min(680px, 100%); max-height: 100%; overflow: auto; box-shadow: 0 12px 40px rgba(16, 24, 40, 0.3); }
 
+@media (max-width: 1000px) {
+  .topbar .who-label { display: none; }
+}
+
 @media (max-width: 640px) {
   main { padding: var(--space-4) var(--space-3) var(--space-6); }
   h1 { font-size: 20px; line-height: 26px; }
   .topbar-in { padding: var(--space-2) var(--space-3); min-height: 48px; gap: var(--space-2) var(--space-3); }
-  .brand-product, .topbar .who { display: none; }
+  .brand-product, .topbar .who-label { display: none; }
+  .topbar .who { order: 2; width: 100%; }
   .topnav { order: 3; width: 100%; overflow-x: auto; }
   .viewer-bar { gap: var(--space-2); }
   .viewer-bar h1 { order: -1; width: 100%; font-size: 16px; line-height: 22px; }
@@ -142,3 +149,5 @@ iframe.viewer { width: 100%; height: calc(100vh - 190px); min-height: 480px; bor
   main.wide .viewer-bar { padding: 0 var(--space-3); }
 }
 .field .seg { justify-self: start; }
+.checklist { display: grid; gap: 4px; max-height: 240px; overflow: auto; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--r); }
+.checklist input, .row input[type="checkbox"] { min-height: 0; }

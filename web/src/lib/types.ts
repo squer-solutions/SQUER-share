@@ -47,11 +47,42 @@ export interface Artifact {
   updatedAt: string;
   updatedBy: string;
   archivedAt: string | null;
+  ownerEmail: string;
+  members: ArtifactMember[];
+  deletedAt: string | null;
+  deletedBy: string | null;
 }
+
+export type MemberAccess = 'read' | 'edit';
+
+export interface ArtifactMember {
+  email: string;
+  access: MemberAccess;
+  canShare: boolean;
+  addedAt: string;
+  addedBy: string;
+}
+
+/** Rights of the signed-in person on one artifact (api/src/domain/access.ts). */
+export interface Access {
+  view: boolean;
+  edit: boolean;
+  delete: boolean;
+  share: boolean;
+  manageMembers: boolean;
+  owner: boolean;
+}
+
+export type ListFilter = 'mine' | 'shared' | 'all';
 
 export interface ArtifactSummary extends Artifact {
   activeGrants: number;
   views: number;
+  access: Access;
+}
+
+export interface TrashItem extends Artifact {
+  purgeAt: string;
 }
 
 export type GrantStatus = 'active' | 'expired' | 'revoked';
@@ -88,6 +119,7 @@ export interface ViewEvent {
 
 export interface ArtifactDetails {
   artifact: Artifact;
+  access: Access;
   grants: GrantView[];
   views: ViewEvent[];
 }
@@ -96,6 +128,8 @@ export interface ExternalAccess {
   artifactId: string;
   artifactTitle: string;
   archived: boolean;
+  deleted: boolean;
+  canShare: boolean;
   grantId: string;
   status: GrantStatus;
   expiresAt: string | null;
@@ -117,7 +151,10 @@ export interface InternalActivity {
   artifactId: string;
   artifactTitle: string;
   archived: boolean;
+  deleted: boolean;
   created: boolean;
+  owner: boolean;
+  memberAccess: MemberAccess | null;
   grantsGiven: number;
   activeGrantsGiven: number;
   invitationsSent: number;
@@ -136,4 +173,13 @@ export interface Me {
   provider: string;
   email: string;
   roles: string[];
+}
+
+/** Same rule as the API: a role only counts with the SQUER-tenant sign-in. */
+export function isAdmin(me: Me | null): boolean {
+  return me?.provider === 'aad' && me.roles.includes('share_admin');
+}
+
+export function isInternal(me: Me | null): boolean {
+  return me?.provider === 'aad' && (me.roles.includes('share_admin') || me.roles.includes('employee'));
 }

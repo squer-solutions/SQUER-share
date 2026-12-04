@@ -35,7 +35,7 @@ export interface GuestDeps {
 }
 
 function isVisible(artifact: Artifact): boolean {
-  return artifact.variants.length > 0 && artifact.archivedAt === null;
+  return artifact.variants.length > 0 && artifact.archivedAt === null && artifact.deletedAt === null;
 }
 
 /** Artifacts that are shared with the signed-in guest right now. */
@@ -62,7 +62,7 @@ export async function listForGuest(deps: GuestDeps, principal: Principal): Promi
 
 /**
  * Checks the grant, picks the variant for language and device, records the view and issues a
- * short-lived ticket for the content host. Unknown, archived and not-granted artifacts all answer
+ * short-lived ticket for the content host. Unknown, archived, deleted and not-granted artifacts all answer
  * not_found, so nobody can probe ids.
  */
 export async function openArtifact(

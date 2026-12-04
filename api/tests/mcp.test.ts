@@ -14,12 +14,19 @@ const claims = {
 
 describe('MCP access token claims', () => {
   it('accepts a delegated token of a SQUER admin', () => {
-    expect(principalFromClaims(claims, config)).toEqual({ id: 'oid-1', provider: 'aad', email: 'anna.muster@squer.io', roles: ['share_admin'] });
+    expect(principalFromClaims(claims, config)).toEqual({
+      id: 'oid-1', provider: 'aad', email: 'anna.muster@squer.io', roles: ['share_admin', 'employee'],
+    });
   });
 
-  it('refuses other tenants, missing role, missing scope and app-only tokens', () => {
+  it('accepts a delegated token of any SQUER account as employee', () => {
+    expect(principalFromClaims({ ...claims, roles: [] }, config)?.roles).toEqual(['employee']);
+    const { roles: _roles, ...withoutRoles } = claims;
+    expect(principalFromClaims(withoutRoles, config)?.roles).toEqual(['employee']);
+  });
+
+  it('refuses other tenants, missing scope and app-only tokens', () => {
     expect(principalFromClaims({ ...claims, tid: 'other' }, config)).toBeUndefined();
-    expect(principalFromClaims({ ...claims, roles: [] }, config)).toBeUndefined();
     expect(principalFromClaims({ ...claims, scp: 'User.Read' }, config)).toBeUndefined();
     const { scp: _scp, ...appOnly } = claims;
     expect(principalFromClaims(appOnly, config)).toBeUndefined();
@@ -64,7 +71,7 @@ describe('MCP protocol', () => {
     expect(init && 'result' in init && init.result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
     const list = await handleRpc(deps, admin, rpc('tools/list')!);
     const names = list && 'result' in list ? (list.result as { tools: { name: string }[] }).tools.map((tool) => tool.name) : [];
-    expect(names).toEqual(['list_artifacts', 'get_artifact', 'create_artifact', 'update_artifact', 'upload_version', 'remove_version', 'change_grant_expiry', 'revoke_grant', 'preview_link']);
+    expect(names).toEqual(['list_artifacts', 'get_artifact', 'create_artifact', 'update_artifact', 'upload_version', 'remove_version', 'change_grant_expiry', 'revoke_grant', 'delete_artifact', 'restore_artifact', 'list_trash', 'preview_link']);
     expect(await handleRpc(deps, admin, parseRpc({ jsonrpc: '2.0', method: 'notifications/initialized' })!)).toBeUndefined();
     expect(parseRpc([{ jsonrpc: '2.0' }])).toBeUndefined();
   });

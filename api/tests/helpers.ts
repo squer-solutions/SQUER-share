@@ -17,7 +17,10 @@ export function sequentialIds(): Ids {
   };
 }
 
-export const admin: Principal = { id: 'a1', provider: 'aad', email: 'anna@squer.io', roles: ['share_admin'] };
+export const admin: Principal = { id: 'a1', provider: 'aad', email: 'anna@squer.io', roles: ['share_admin', 'employee'] };
+export const employee: Principal = { id: 'e1', provider: 'aad', email: 'eva@squer.io', roles: ['employee'] };
+export const colleague: Principal = { id: 'e2', provider: 'aad', email: 'ben@squer.io', roles: ['employee'] };
+export const outsider: Principal = { id: 'e3', provider: 'aad', email: 'olaf@squer.io', roles: ['employee'] };
 export const guest: Principal = { id: 'g1', provider: 'externalid', email: 'kunde@example.com', roles: ['guest'] };
 export const otherGuest: Principal = { id: 'g2', provider: 'externalid', email: 'fremd@example.com', roles: ['guest'] };
 

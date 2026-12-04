@@ -1,13 +1,21 @@
+import { accessOf, type Access } from '../domain/access.js';
 import { grantStatus, type GrantStatus } from '../domain/grants.js';
 import type { Clock, ShareStore } from '../domain/ports.js';
-import type { Artifact, Grant, Invitation, ViewEvent } from '../domain/types.js';
+import type { Artifact, Grant, Invitation, MemberAccess, Principal, ViewEvent } from '../domain/types.js';
 
-/** Overviews for the administration: who outside can see what, and who inside shared what. */
+/**
+ * Overviews for the administration: who outside can see what, and who inside shared what. Each
+ * person sees only artifacts they may see (domain/access.ts); admins see all of them.
+ */
 
 export interface ExternalAccess {
   artifactId: string;
   artifactTitle: string;
   archived: boolean;
+  /** In the trash: externals cannot open it, whatever the grant says. */
+  deleted: boolean;
+  /** The viewer may change and revoke this grant and share the artifact further. */
+  canShare: boolean;
   grantId: string;
   status: GrantStatus;
   expiresAt: string | null;
@@ -30,7 +38,11 @@ export interface InternalActivity {
   artifactId: string;
   artifactTitle: string;
   archived: boolean;
+  deleted: boolean;
   created: boolean;
+  owner: boolean;
+  /** Rights as an internal member; null when the person is no member. */
+  memberAccess: MemberAccess | null;
   grantsGiven: number;
   activeGrantsGiven: number;
   invitationsSent: number;
@@ -47,16 +59,26 @@ export interface InternalPerson {
 
 interface Snapshot {
   artifacts: Map<string, Artifact>;
+  access: Map<string, Access>;
   grants: Grant[];
   views: ViewEvent[];
   invitations: Invitation[];
 }
 
-async function snapshot(store: ShareStore): Promise<Snapshot> {
-  const [artifacts, grants, views, invitations] = await Promise.all([
+/** Everything the viewer may see; records of other artifacts are left out. */
+async function snapshot(store: ShareStore, viewer: Principal): Promise<Snapshot> {
+  const [all, grants, views, invitations] = await Promise.all([
     store.listArtifacts(), store.listAllGrants(), store.listAllViews(), store.listAllInvitations(),
   ]);
-  return { artifacts: new Map(artifacts.map((item) => [item.id, item])), grants, views, invitations };
+  const visible = all.map((item) => [item, accessOf(viewer, item)] as const).filter(([, access]) => access.view);
+  const artifacts = new Map(visible.map(([item]) => [item.id, item]));
+  return {
+    artifacts,
+    access: new Map(visible.map(([item, access]) => [item.id, access])),
+    grants: grants.filter((item) => artifacts.has(item.artifactId)),
+    views: views.filter((item) => artifacts.has(item.artifactId)),
+    invitations: invitations.filter((item) => artifacts.has(item.artifactId)),
+  };
 }
 
 function latest(values: readonly string[]): string | null {
@@ -70,9 +92,9 @@ function byEmail<T extends { email: string }>(items: readonly T[]): Map<string, 
 }
 
 /** Every external address with each artifact it was ever granted, newest first. */
-export async function externalOverview(store: ShareStore, clock: Clock): Promise<ExternalPerson[]> {
+export async function externalOverview(store: ShareStore, clock: Clock, viewer: Principal): Promise<ExternalPerson[]> {
   const now = clock.now();
-  const data = await snapshot(store);
+  const data = await snapshot(store, viewer);
   const people: ExternalPerson[] = [];
   for (const [email, grants] of byEmail(data.grants)) {
     const access = grants.map((grant): ExternalAccess => {
@@ -83,6 +105,8 @@ export async function externalOverview(store: ShareStore, clock: Clock): Promise
         artifactId: grant.artifactId,
         artifactTitle: artifact?.title ?? '',
         archived: artifact?.archivedAt != null,
+        deleted: artifact?.deletedAt != null,
+        canShare: data.access.get(grant.artifactId)?.share === true,
         grantId: grant.id,
         status: grantStatus(grant, now),
         expiresAt: grant.expiresAt,
@@ -95,7 +119,7 @@ export async function externalOverview(store: ShareStore, clock: Clock): Promise
     }).sort((a, b) => b.grantedAt.localeCompare(a.grantedAt));
     people.push({
       email,
-      activeCount: access.filter((item) => item.status === 'active' && !item.archived).length,
+      activeCount: access.filter((item) => item.status === 'active' && !item.archived && !item.deleted).length,
       lastViewAt: latest(access.flatMap((item) => (item.lastViewAt ? [item.lastViewAt] : []))),
       access,
     });
@@ -103,19 +127,23 @@ export async function externalOverview(store: ShareStore, clock: Clock): Promise
   return people.sort((a, b) => b.activeCount - a.activeCount || a.email.localeCompare(b.email));
 }
 
-/** Every internal person who created an artifact, shared one or sent an invitation. */
-export async function internalOverview(store: ShareStore, clock: Clock): Promise<InternalPerson[]> {
+/** Every internal person who owns or created an artifact, is a member of one, shared one or sent an invitation. */
+export async function internalOverview(store: ShareStore, clock: Clock, viewer: Principal): Promise<InternalPerson[]> {
   const now = clock.now();
-  const data = await snapshot(store);
+  const data = await snapshot(store, viewer);
+  const artifacts = [...data.artifacts.values()];
   const emails = new Set<string>([
-    ...[...data.artifacts.values()].map((item) => item.createdBy),
+    ...artifacts.map((item) => item.createdBy),
+    ...artifacts.map((item) => item.ownerEmail),
+    ...artifacts.flatMap((item) => item.members.map((member) => member.email)),
     ...data.grants.map((item) => item.createdBy),
     ...data.invitations.map((item) => item.sentBy),
   ]);
   const people: InternalPerson[] = [];
   for (const email of emails) {
     const ids = new Set<string>([
-      ...[...data.artifacts.values()].filter((item) => item.createdBy === email).map((item) => item.id),
+      ...artifacts.filter((item) => item.createdBy === email || item.ownerEmail === email
+        || item.members.some((member) => member.email === email)).map((item) => item.id),
       ...data.grants.filter((item) => item.createdBy === email).map((item) => item.artifactId),
       ...data.invitations.filter((item) => item.sentBy === email).map((item) => item.artifactId),
     ]);
@@ -126,14 +154,18 @@ export async function internalOverview(store: ShareStore, clock: Clock): Promise
         artifactId: id,
         artifactTitle: artifact?.title ?? '',
         archived: artifact?.archivedAt != null,
+        deleted: artifact?.deletedAt != null,
         created: artifact?.createdBy === email,
+        owner: artifact?.ownerEmail === email,
+        memberAccess: artifact?.members.find((member) => member.email === email)?.access ?? null,
         grantsGiven: given.length,
         activeGrantsGiven: given.filter((grant) => grantStatus(grant, now) === 'active').length,
         invitationsSent: data.invitations.filter((item) => item.artifactId === id && item.sentBy === email).length,
       };
     }).sort((a, b) => a.artifactTitle.localeCompare(b.artifactTitle));
     const timestamps = [
-      ...[...data.artifacts.values()].filter((item) => item.updatedBy === email).map((item) => item.updatedAt),
+      ...artifacts.filter((item) => item.updatedBy === email).map((item) => item.updatedAt),
+      ...artifacts.flatMap((item) => item.members.filter((member) => member.addedBy === email).map((member) => member.addedAt)),
       ...data.grants.filter((item) => item.createdBy === email).map((item) => item.createdAt),
       ...data.invitations.filter((item) => item.sentBy === email).map((item) => item.sentAt),
     ];

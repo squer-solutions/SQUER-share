@@ -35,6 +35,9 @@ export async function readJson<T>(request: HttpRequest, schema: z.ZodType<T>, ma
   return result.data;
 }
 
+/** Both internal roles; what each may do with an artifact decides domain/access.ts. */
+export const INTERNAL: readonly Role[] = ['share_admin', 'employee'];
+
 export interface Handled {
   request: HttpRequest;
   context: InvocationContext;
@@ -45,11 +48,12 @@ export interface Handled {
  * Wraps a route: checks sign-in and role before the handler runs, maps expected errors to
  * status codes and never returns details of unexpected errors.
  */
-export function withRole(role: Role, handler: (input: Handled) => Promise<HttpResponseInit>) {
+export function withRole(role: Role | readonly Role[], handler: (input: Handled) => Promise<HttpResponseInit>) {
+  const wanted: readonly Role[] = typeof role === 'string' ? [role] : role;
   return async (request: HttpRequest, context: InvocationContext): Promise<HttpResponseInit> => {
     const principal = principalOf(request.headers);
     if (!principal) return json(401, { error: 'unauthenticated' });
-    if (!principal.roles.includes(role)) return json(403, { error: 'forbidden' });
+    if (!principal.roles.some((own) => wanted.includes(own))) return json(403, { error: 'forbidden' });
     try {
       return await handler({ request, context, principal });
     } catch (error) {

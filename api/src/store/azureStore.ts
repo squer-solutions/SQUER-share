@@ -2,7 +2,7 @@ import { odata, TableClient, type TableEntityResult } from '@azure/data-tables';
 import { DefaultAzureCredential, type TokenCredential } from '@azure/identity';
 import { BlobServiceClient, type ContainerClient } from '@azure/storage-blob';
 import type { ShareStore } from '../domain/ports.js';
-import type { Artifact, ArtifactVariant, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
+import type { Artifact, ArtifactMember, ArtifactVariant, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
 import { parseVariant, type VariantKey } from '../domain/variants.js';
 
 /**
@@ -61,6 +61,27 @@ function toVariants(json: string): ArtifactVariant[] {
   }
 }
 
+function toMember(value: unknown): ArtifactMember | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const item = value as Record<string, unknown>;
+  const email = text(item, 'email');
+  const access = text(item, 'access');
+  if (email === '' || (access !== 'read' && access !== 'edit')) return undefined;
+  return { email, access, canShare: item.canShare === true, addedAt: text(item, 'addedAt'), addedBy: text(item, 'addedBy') };
+}
+
+function toMembers(json: string): ArtifactMember[] {
+  if (json === '') return [];
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(toMember).filter((item): item is ArtifactMember => item !== undefined);
+  } catch {
+    return [];
+  }
+}
+
+/** Records written before owners existed have no ownerEmail; their creator is the owner. */
 function toArtifact(entity: TableEntityResult<Entity>): Artifact {
   return {
     id: entity.rowKey ?? '',
@@ -74,6 +95,10 @@ function toArtifact(entity: TableEntityResult<Entity>): Artifact {
     updatedAt: text(entity, 'updatedAt'),
     updatedBy: text(entity, 'updatedBy'),
     archivedAt: optional(entity, 'archivedAt'),
+    ownerEmail: text(entity, 'ownerEmail') || text(entity, 'createdBy'),
+    members: toMembers(text(entity, 'membersJson')),
+    deletedAt: optional(entity, 'deletedAt'),
+    deletedBy: optional(entity, 'deletedBy'),
   };
 }
 
@@ -161,13 +186,16 @@ export class AzureStore implements ShareStore {
   }
 
   async putArtifact(artifact: Artifact) {
-    const { id, archivedAt, variants, ...rest } = artifact;
+    const { id, archivedAt, variants, members, deletedAt, deletedBy, ...rest } = artifact;
     await this.tables.artifacts.upsertEntity({
       partitionKey: PARTITION.artifacts,
       rowKey: id,
       ...rest,
       variantsJson: JSON.stringify(variants),
+      membersJson: JSON.stringify(members),
       archivedAt: archivedAt ?? '',
+      deletedAt: deletedAt ?? '',
+      deletedBy: deletedBy ?? '',
     }, 'Replace');
   }
 
@@ -271,6 +299,57 @@ export class AzureStore implements ShareStore {
       email: text(entity, 'email'),
       expiresAt: text(entity, 'expiresAt'),
     };
+  }
+
+  /** Deletes every entity of a query; deleting one that is already gone counts as done. */
+  private async deleteAll(table: TableClient, filter: string) {
+    for await (const entity of table.listEntities<Entity>({ queryOptions: { filter } })) {
+      try {
+        await table.deleteEntity(entity.partitionKey ?? '', entity.rowKey ?? '');
+      } catch (error) {
+        if (!isNotFound(error)) throw error;
+      }
+    }
+  }
+
+  async deleteArtifact(id: string) {
+    try {
+      await this.tables.artifacts.deleteEntity(PARTITION.artifacts, id);
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+    }
+  }
+
+  async deleteGrantsByArtifact(artifactId: string) {
+    await this.deleteAll(this.tables.grants, odata`PartitionKey eq ${PARTITION.grants} and artifactId eq ${artifactId}`);
+  }
+
+  async deleteViewsByArtifact(artifactId: string) {
+    await this.deleteAll(this.tables.views, odata`PartitionKey eq ${artifactId}`);
+  }
+
+  async deleteInvitationsByArtifact(artifactId: string) {
+    await this.deleteAll(this.tables.invitations, odata`PartitionKey eq ${artifactId}`);
+  }
+
+  async deleteTicketsByArtifact(artifactId: string) {
+    await this.deleteAll(this.tables.tickets, odata`PartitionKey eq ${PARTITION.tickets} and artifactId eq ${artifactId}`);
+  }
+
+  /**
+   * Deletes the current blobs first (versioning turns each into a previous version), then every
+   * version. Needs Storage Blob Data Owner (deleteBlobVersion), which id-share has (infra/main.bicep).
+   * Soft delete of the account keeps deleted blobs another 30 days before they are gone.
+   */
+  async deleteFiles(artifactId: string) {
+    const prefix = `${artifactId}/`;
+    for await (const blob of this.container.listBlobsFlat({ prefix })) {
+      await this.container.getBlobClient(blob.name).deleteIfExists();
+    }
+    for await (const blob of this.container.listBlobsFlat({ prefix, includeVersions: true })) {
+      if (!blob.versionId) continue;
+      await this.container.getBlobClient(blob.name).withVersion(blob.versionId).deleteIfExists();
+    }
   }
 
   async putFile(artifactId: string, variant: VariantKey, file: StoredFile) {

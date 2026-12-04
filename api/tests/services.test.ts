@@ -81,7 +81,7 @@ describe('administration', () => {
     });
     expect(again.id).toBe(grant.id);
     expect(again.expiresAt).toBe('2027-03-01T00:00:00.000Z');
-    const unlimited = await adminService.changeExpiry(deps, artifact.id, grant.id, null);
+    const unlimited = await adminService.changeExpiry(deps, admin, artifact.id, grant.id, null);
     expect(unlimited.expiresAt).toBeNull();
   });
 
@@ -98,7 +98,7 @@ describe('administration', () => {
     const { deps, artifact, grant } = await sharedArtifact();
     const invitation = await adminService.recordInvitation(deps, admin, artifact.id, grant.id);
     expect(invitation.sentBy).toBe(admin.email);
-    const details = await adminService.artifactDetails(deps, artifact.id);
+    const details = await adminService.artifactDetails(deps, admin, artifact.id);
     expect(details.grants[0]?.lastInvitationAt).toBe(invitation.sentAt);
     await adminService.revokeGrant(deps, admin, artifact.id, grant.id);
     await expect(adminService.recordInvitation(deps, admin, artifact.id, grant.id)).rejects.toThrow('not active');

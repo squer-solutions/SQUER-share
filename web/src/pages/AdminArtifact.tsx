@@ -5,11 +5,12 @@ import { expiryFrom } from '../lib/invitation.js';
 import { openInNewWindow } from '../lib/opener.js';
 import { navigate } from '../lib/router.js';
 import { previewPath } from '../lib/routes.js';
-import type { ArtifactDetails, GrantView, VariantKey } from '../lib/types.js';
+import { isAdmin, type ArtifactDetails, type GrantView, type Me, type VariantKey } from '../lib/types.js';
 import { deviceOf, languageOf, variantFromFileName } from '../lib/variants.js';
 import { ACCEPT } from './AdminList.js';
 import { ExpiryPicker } from './ExpiryPicker.js';
 import { InviteDialog, type InviteTarget } from './InviteDialog.js';
+import { Members } from './Members.js';
 import { VariantSlots } from './VariantSlots.js';
 
 function InviteForm({ onInvite }: { onInvite(target: InviteTarget): void }) {
@@ -40,11 +41,12 @@ function InviteForm({ onInvite }: { onInvite(target: InviteTarget): void }) {
 interface GrantRowProps {
   artifactId: string;
   grant: GrantView;
+  canShare: boolean;
   onChanged(): void;
   onInvite(target: InviteTarget): void;
 }
 
-function GrantRow({ artifactId, grant, onChanged, onInvite }: GrantRowProps) {
+function GrantRow({ artifactId, grant, canShare, onChanged, onInvite }: GrantRowProps) {
   const { t, language } = useI18n();
   const [editing, setEditing] = useState(false);
   const [choice, setChoice] = useState('unlimited');
@@ -81,7 +83,7 @@ function GrantRow({ artifactId, grant, onChanged, onInvite }: GrantRowProps) {
       </td>
       <td>{grant.lastViewAt ? formatDateTime(language, grant.lastViewAt) : t('never')} <span className="muted">({grant.views})</span></td>
       <td>
-        {active && (
+        {active && canShare && (
           <div className="actions">
             <button className="btn small" onClick={() => onInvite({ kind: 'again', grantId: grant.id, email: grant.email, expiresAt: grant.expiresAt })}>
               {t('grantInviteAgain')}
@@ -95,7 +97,13 @@ function GrantRow({ artifactId, grant, onChanged, onInvite }: GrantRowProps) {
   );
 }
 
-export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: string }) {
+/** Purge date of an artifact in the trash; the API keeps it 30 days (api/src/domain/trash.ts). */
+function purgeDate(deletedAt: string): string {
+  return new Date(new Date(deletedAt).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function AdminArtifact({ id, me }: { id: string; me: Me }) {
+  const senderEmail = me.email;
   const { t, language } = useI18n();
   const [details, setDetails] = useState<ArtifactDetails | null>(null);
   const [failed, setFailed] = useState(false);
@@ -115,7 +123,8 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
 
   if (failed) return <main><p className="error">{t('error')}</p></main>;
   if (!details) return <main><p className="muted">{t('loading')}</p></main>;
-  const { artifact } = details;
+  const { artifact, access } = details;
+  const deleted = artifact.deletedAt !== null;
   const set = (key: keyof typeof texts) => (value: string) => setTexts({ ...texts, [key]: value });
   const variantName = (key: VariantKey) =>
     t('variant_label', { language: t(`lang_${languageOf(key)}`), device: t(`device_${deviceOf(key)}`) });
@@ -172,30 +181,53 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
         <button className="btn" onClick={() => navigate('/admin')}>{t('back')}</button>
         <div><span className="eyebrow">{t('adminEyebrow')}</span><h1>{artifact.title}</h1></div>
         <span className="spacer" />
-        <button className="btn" onClick={async () => { await adminApi.update(id, { archived: !artifact.archivedAt }); load(); }}>
-          {artifact.archivedAt ? t('detailUnarchive') : t('detailArchive')}
-        </button>
+        {access.edit && (
+          <button className="btn" onClick={async () => { await adminApi.update(id, { archived: !artifact.archivedAt }); load(); }}>
+            {artifact.archivedAt ? t('detailUnarchive') : t('detailArchive')}
+          </button>
+        )}
+        {access.delete && !deleted && (
+          <button className="btn danger" onClick={async () => {
+            if (!window.confirm(t('detailDeleteConfirm', { title: artifact.title }))) return;
+            await adminApi.moveToTrash(id);
+            load();
+          }}>{t('detailDelete')}</button>
+        )}
+        {access.delete && deleted && (
+          <button className="btn primary" onClick={async () => { await adminApi.restore(id); load(); }}>{t('trashRestore')}</button>
+        )}
       </div>
+      <p className="small muted">
+        {t('detailOwner', { email: artifact.ownerEmail })}
+        {' · '}{t(access.owner ? 'detailYouOwner' : access.manageMembers ? 'detailYouAdmin' : access.edit ? 'detailYouEdit' : 'detailYouRead')}
+      </p>
+      {deleted && artifact.deletedAt && (
+        <p className="warnbox">{t('detailDeletedHint', { date: formatDate(language, purgeDate(artifact.deletedAt)), by: artifact.deletedBy ?? '' })}</p>
+      )}
       {artifact.archivedAt && <p className="warnbox">{t('detailArchivedHint')}</p>}
       {notice && <p className={notice.ok ? 'notice' : 'warnbox'}>{notice.text}</p>}
 
       <section className="panel">
         <div className="panel-head"><h2>{t('detailVariants')}</h2></div>
         <p className="small muted">{t('detailVariantsHint')}</p>
-        <VariantSlots artifact={artifact} onUpload={upload} onPreview={showPreview} onRemove={remove} />
-        <div className="row">
+        <VariantSlots artifact={artifact} onUpload={upload} onPreview={showPreview} onRemove={remove} canEdit={access.edit} />
+        {access.edit && <div className="row">
           <label className="btn primary">
             {t('detailExport')}
             <input hidden type="file" multiple accept={ACCEPT}
               onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ''; void uploadExport(files); }} />
           </label>
           <span className="small muted">{t('detailExportHint')}</span>
-        </div>
+        </div>}
       </section>
 
-      <section className="panel">
+      {!deleted && (
+        <Members artifact={artifact} access={access} senderEmail={senderEmail} admin={isAdmin(me)} onChanged={load} />
+      )}
+
+      {!deleted && <section className="panel">
         <div className="panel-head"><h2>{t('inviteSection')}</h2></div>
-        <InviteForm onInvite={setInviting} />
+        {access.share ? <InviteForm onInvite={setInviting} /> : <p className="small muted">{t('inviteNoRight')}</p>}
         <h2>{t('grantsTitle')}</h2>
         {details.grants.length === 0 ? <p className="muted">{t('grantEmpty')}</p> : (
           <div className="tablewrap"><table>
@@ -207,14 +239,14 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
             </thead>
             <tbody>
               {details.grants.map((grant) => (
-                <GrantRow key={grant.id} artifactId={id} grant={grant} onChanged={load} onInvite={setInviting} />
+                <GrantRow key={grant.id} artifactId={id} grant={grant} canShare={access.share} onChanged={load} onInvite={setInviting} />
               ))}
             </tbody>
           </table></div>
         )}
-      </section>
+      </section>}
 
-      <form className="panel" onSubmit={save}>
+      {access.edit && <form className="panel" onSubmit={save}>
         <div className="panel-head"><h2>{t('detailTexts')}</h2></div>
         <p className="small muted">{t('detailTextsHint')}</p>
         <div className="grid2">
@@ -228,7 +260,7 @@ export function AdminArtifact({ id, senderEmail }: { id: string; senderEmail: st
             <textarea rows={2} maxLength={2000} value={texts.descriptionEn} onChange={(e) => set('descriptionEn')(e.target.value)} /></label>
         </div>
         <div className="actions"><button className="btn primary">{t('save')}</button></div>
-      </form>
+      </form>}
 
       <section className="panel">
         <h2>{t('viewsTitle')}</h2>

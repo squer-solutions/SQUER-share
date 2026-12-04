@@ -26,8 +26,11 @@ test('blocks the content route and protects admin and guest routes', () => {
   const routes = JSON.parse(render(template, env)).routes;
   const find = (route) => routes.find((item) => item.route === route);
   assert.equal(find('/api/content/*').statusCode, 404);
-  assert.deepEqual(find('/api/manage/*').allowedRoles, ['share_admin']);
-  assert.deepEqual(find('/admin/*').allowedRoles, ['share_admin']);
+  // Both internal roles reach the administration; what each may do decides the API (domain/access.ts).
+  for (const route of ['/api/manage/*', '/admin', '/admin/*', '/mail-redirect.html']) {
+    assert.deepEqual(find(route).allowedRoles, ['share_admin', 'employee'], route);
+    assert.ok(!find(route).allowedRoles.includes('guest'), `${route} must stay closed to guests`);
+  }
   assert.deepEqual(find('/api/me/*').allowedRoles, ['guest']);
   // The content block must come before any broader /api rule.
   assert.ok(routes.indexOf(find('/api/content/*')) < routes.indexOf(find('/api/manage/*')));

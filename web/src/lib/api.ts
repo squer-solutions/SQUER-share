@@ -1,6 +1,6 @@
 import type {
-  Artifact, ArtifactDetails, ArtifactSummary, Device, ExternalPerson, Grant, GuestArtifact, InternalPerson, Language, Me,
-  OpenedArtifact, VariantKey,
+  Artifact, ArtifactDetails, ArtifactSummary, Device, ExternalPerson, Grant, GuestArtifact, InternalPerson, Language, ListFilter, Me,
+  MemberAccess, OpenedArtifact, TrashItem, VariantKey,
 } from './types.js';
 
 export class ApiError extends Error {
@@ -49,8 +49,15 @@ export interface ArtifactTexts {
   descriptionEn: string;
 }
 
+export interface MemberInput {
+  email: string;
+  access: MemberAccess;
+  canShare: boolean;
+}
+
 export const adminApi = {
-  list: () => call<{ items: ArtifactSummary[] }>('GET', '/api/manage/artifacts').then((data) => data.items),
+  list: (filter: ListFilter = 'all') =>
+    call<{ items: ArtifactSummary[] }>('GET', `/api/manage/artifacts?filter=${filter}`).then((data) => data.items),
   create: (texts: ArtifactTexts) => call<Artifact>('POST', '/api/manage/artifacts', texts),
   details: (id: string) => call<ArtifactDetails>('GET', base(id)),
   update: (id: string, input: Partial<ArtifactTexts> & { archived?: boolean }) => call<Artifact>('PATCH', base(id), input),
@@ -65,6 +72,13 @@ export const adminApi = {
   revoke: (id: string, grantId: string) => call<Grant>('DELETE', `${base(id)}/grants/${encodeURIComponent(grantId)}`),
   recordInvitation: (id: string, grantId: string) =>
     call<unknown>('POST', `${base(id)}/grants/${encodeURIComponent(grantId)}/invitations`),
+  addMember: (id: string, member: MemberInput) => call<Artifact>('POST', `${base(id)}/members`, member),
+  changeMember: (id: string, member: MemberInput) => call<Artifact>('PATCH', `${base(id)}/members`, member),
+  removeMember: (id: string, email: string) => call<Artifact>('DELETE', `${base(id)}/members?email=${encodeURIComponent(email)}`),
+  changeOwner: (id: string, email: string) => call<Artifact>('PUT', `${base(id)}/owner`, { email }),
+  moveToTrash: (id: string) => call<Artifact>('POST', `${base(id)}/trash`),
+  restore: (id: string) => call<Artifact>('DELETE', `${base(id)}/trash`),
+  trash: () => call<{ items: TrashItem[] }>('GET', '/api/manage/trash').then((data) => data.items),
   externals: () => call<{ items: ExternalPerson[] }>('GET', '/api/manage/overview/externals').then((data) => data.items),
   internals: () => call<{ items: InternalPerson[] }>('GET', '/api/manage/overview/internals').then((data) => data.items),
 };

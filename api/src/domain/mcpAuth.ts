@@ -5,7 +5,7 @@ import type { Principal } from './types.js';
 export interface McpAuthConfig {
   /** Entra tenant of SQUER; tokens of any other tenant are refused. */
   internalTenantId: string;
-  /** App role that grants the administration area, the same as in the portal. */
+  /** App role that makes a person share_admin, the same as in the portal. */
   adminAppRole: string;
   /** Client ID of the app registration "SQUER Share MCP"; the token's audience. */
   audience: string;
@@ -29,15 +29,16 @@ function list(payload: Record<string, unknown>, key: string): string[] {
 
 /**
  * Principal from the claims of a verified Entra access token. Only a delegated token (scp) of a
- * SQUER account with the admin app role counts; an app-only token has no scp and is refused, so
- * no service can act without a person.
+ * SQUER account counts; an app-only token has no scp and is refused, so no service can act without
+ * a person. Every such person is an employee; with the app role also share_admin. What they may do
+ * with an artifact decides domain/access.ts.
  */
 export function principalFromClaims(payload: Record<string, unknown>, config: McpAuthConfig): Principal | undefined {
   if (config.internalTenantId === '' || text(payload, 'tid') !== config.internalTenantId) return undefined;
   if (!text(payload, 'scp').split(' ').includes(config.scope)) return undefined;
-  if (!list(payload, 'roles').includes(config.adminAppRole)) return undefined;
   const id = text(payload, 'oid');
   const email = normalizeEmail(text(payload, 'preferred_username') || text(payload, 'upn') || text(payload, 'email'));
   if (id === '' || !isValidEmail(email)) return undefined;
-  return { id, provider: 'aad', email, roles: ['share_admin'] };
+  const admin = list(payload, 'roles').includes(config.adminAppRole);
+  return { id, provider: 'aad', email, roles: admin ? ['share_admin', 'employee'] : ['employee'] };
 }

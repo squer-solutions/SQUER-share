@@ -4,6 +4,8 @@ import type { Clock, Ids } from '../../api/src/domain/ports.js';
 import type { Principal } from '../../api/src/domain/types.js';
 import { ShareError } from '../../api/src/domain/errors.js';
 import * as admin from '../../api/src/services/admin.js';
+import * as members from '../../api/src/services/members.js';
+import * as trash from '../../api/src/services/trash.js';
 import { fileForTicket } from '../../api/src/services/content.js';
 import { listForGuest, openArtifact } from '../../api/src/services/guest.js';
 import { externalOverview, internalOverview } from '../../api/src/services/overview.js';
@@ -12,11 +14,12 @@ import { MemoryDirectory } from '../../api/src/store/memoryDirectory.js';
 import { MemoryStore } from '../../api/src/store/memoryStore.js';
 import { diagramSvg, diagramSvgEn, offerHtml, pitchHtml } from './samples.js';
 
-export type DemoRole = 'anonymous' | 'guest' | 'admin';
+export type DemoRole = 'anonymous' | 'guest' | 'employee' | 'admin';
 
-export const DEMO_ADMIN: Principal = { id: 'demo-admin', provider: 'aad', email: 'demo.admin@squer.io', roles: ['share_admin'] };
+export const DEMO_ADMIN: Principal = { id: 'demo-admin', provider: 'aad', email: 'demo.admin@squer.io', roles: ['share_admin', 'employee'] };
+export const DEMO_EMPLOYEE: Principal = { id: 'demo-employee', provider: 'aad', email: 'demo.mitarbeiterin@squer.io', roles: ['employee'] };
 export const DEMO_GUEST: Principal = { id: 'demo-guest', provider: 'externalid', email: 'maria.huber@example.com', roles: ['guest'] };
-const OTHER_ADMIN: Principal = { ...DEMO_ADMIN, email: 'demo.kollegin@squer.io' };
+const OTHER_ADMIN: Principal = { ...DEMO_ADMIN, id: 'demo-colleague', email: 'demo.kollegin@squer.io', roles: ['employee'] };
 
 const CONTENT_BASE = 'demo-content:';
 const store = new MemoryStore();
@@ -46,6 +49,7 @@ async function seed(): Promise<void> {
   await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'de-mobile', 'pitch-de-handy.html', encode(pitchHtml('de', true)));
   await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-desktop', 'pitch-en-desktop.html', encode(pitchHtml('en', false)));
   await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-mobile', 'pitch-en-mobile.html', encode(pitchHtml('en', true)));
+  await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: OTHER_ADMIN.email, access: 'edit', canShare: true });
   const g1 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(30) });
   const g2 = await admin.grantAccess(deps, OTHER_ADMIN, pitch.id, { email: 'thomas.berger@example.com', expiresAt: null });
   const g3 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'alt.kontakt@example.com', expiresAt: null });
@@ -82,6 +86,17 @@ async function seed(): Promise<void> {
   await admin.updateArtifact(deps, DEMO_ADMIN, old.id, { archived: true });
 
   await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Workshop-Unterlagen (Entwurf)', description: '' });
+
+  // Internal sharing and the trash, so the employee view has something to show.
+  await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: DEMO_EMPLOYEE.email, access: 'read', canShare: false });
+  await members.addMember(deps, OTHER_ADMIN, offer.id, { email: DEMO_EMPLOYEE.email, access: 'edit', canShare: true });
+  const own = await admin.createArtifact(deps, DEMO_EMPLOYEE, {
+    title: 'Projektbericht November', description: 'Status und nächste Schritte.', titleEn: 'Project report November', descriptionEn: '',
+  });
+  await admin.uploadFile(deps, DEMO_EMPLOYEE, own.id, 'de-desktop', 'bericht.html', encode(offerHtml));
+  await members.addMember(deps, DEMO_EMPLOYEE, own.id, { email: OTHER_ADMIN.email, access: 'edit', canShare: false });
+  const gone = await admin.createArtifact(deps, DEMO_EMPLOYEE, { title: 'Alter Entwurf', description: '' });
+  await trash.moveToTrash(deps, DEMO_EMPLOYEE, gone.id);
 }
 
 const ready = seed();
@@ -101,6 +116,7 @@ async function resolveContent(url: string): Promise<string> {
 function principal(): Principal | null {
   if (role === 'guest') return DEMO_GUEST;
   if (role === 'admin') return DEMO_ADMIN;
+  if (role === 'employee') return DEMO_EMPLOYEE;
   return null;
 }
 
@@ -141,12 +157,15 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   }
 
   if (path.startsWith('/api/manage/')) {
-    if (!me.roles.includes('share_admin')) return respond(403, { error: 'forbidden' });
+    if (me.provider !== 'aad' || !(me.roles.includes('share_admin') || me.roles.includes('employee'))) return respond(403, { error: 'forbidden' });
     const body = await readBody(init);
-    if (path === '/api/manage/overview/externals') return respond(200, { items: await externalOverview(store, clock) });
-    if (path === '/api/manage/overview/internals') return respond(200, { items: await internalOverview(store, clock) });
+    if (path === '/api/manage/overview/externals') return respond(200, { items: await externalOverview(store, clock, me) });
+    if (path === '/api/manage/overview/internals') return respond(200, { items: await internalOverview(store, clock, me) });
+    if (path === '/api/manage/trash') return respond(200, { items: await trash.listTrash(deps, me) });
     if (path === '/api/manage/artifacts') {
-      if (method === 'GET') return respond(200, { items: await admin.listArtifacts(deps) });
+      const filter = url.searchParams.get('filter');
+      const wanted = filter === 'mine' || filter === 'shared' ? filter : 'all';
+      if (method === 'GET') return respond(200, { items: await admin.listArtifacts(deps, me, wanted) });
       return respond(201, await admin.createArtifact(deps, me, {
         title: str(body.title), description: str(body.description), titleEn: str(body.titleEn), descriptionEn: str(body.descriptionEn),
       }));
@@ -154,8 +173,18 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     const parts = path.replace('/api/manage/artifacts/', '').split('/');
     const [id = '', sub, grantId, tail] = parts;
     if (parts.length === 1) {
-      if (method === 'GET') return respond(200, await admin.artifactDetails(deps, id));
+      if (method === 'GET') return respond(200, await admin.artifactDetails(deps, me, id));
       return respond(200, await admin.updateArtifact(deps, me, id, body));
+    }
+    if (sub === 'trash') {
+      return respond(200, method === 'DELETE' ? await trash.restoreFromTrash(deps, me, id) : await trash.moveToTrash(deps, me, id));
+    }
+    if (sub === 'owner') return respond(200, await admin.changeOwner(deps, me, id, str(body.email)));
+    if (sub === 'members') {
+      if (method === 'DELETE') return respond(200, await members.removeMember(deps, me, id, url.searchParams.get('email') ?? ''));
+      const member = { email: str(body.email), access: body.access === 'edit' ? 'edit' as const : 'read' as const, canShare: body.canShare === true };
+      if (method === 'PATCH') return respond(200, await members.changeMember(deps, me, id, member));
+      return respond(200, await members.addMember(deps, me, id, member));
     }
     const variant = parseVariant(sub === 'variants' ? grantId : url.searchParams.get('variant'));
     if (sub === 'file' && init?.body instanceof Blob && variant) {
@@ -171,7 +200,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     }
     if (sub === 'grants' && grantId && tail === 'invitations') return respond(201, await admin.recordInvitation(deps, me, id, grantId));
     if (sub === 'grants' && grantId && method === 'DELETE') return respond(200, await admin.revokeGrant(deps, me, id, grantId));
-    if (sub === 'grants' && grantId) return respond(200, await admin.changeExpiry(deps, id, grantId, expiry(body.expiresAt)));
+    if (sub === 'grants' && grantId) return respond(200, await admin.changeExpiry(deps, me, id, grantId, expiry(body.expiresAt)));
   }
   return respond(404, { error: 'not_found' });
 }
@@ -182,7 +211,10 @@ export function installMockApi(): void {
     try {
       return await route((init?.method ?? 'GET').toUpperCase(), url, init);
     } catch (error) {
-      if (error instanceof ShareError) return respond(error.code === 'not_found' ? 404 : 400, { error: error.code });
+      if (error instanceof ShareError) {
+        const status = error.code === 'not_found' ? 404 : error.code === 'forbidden' ? 403 : 400;
+        return respond(status, { error: error.code });
+      }
       return respond(500, { error: 'internal' });
     }
   };

@@ -8,10 +8,12 @@ interface Props {
   onUpload(key: VariantKey, file: File): void;
   onPreview(key: VariantKey): void;
   onRemove(key: VariantKey): void;
+  /** Without the right to edit only the preview is offered. */
+  canEdit: boolean;
 }
 
 /** The four versions of an artifact: German and English, each for desktop and phone. */
-export function VariantSlots({ artifact, onUpload, onPreview, onRemove }: Props) {
+export function VariantSlots({ artifact, onUpload, onPreview, onRemove, canEdit }: Props) {
   const { t, language } = useI18n();
   return (
     <div className="variants">
@@ -30,13 +32,15 @@ export function VariantSlots({ artifact, onUpload, onPreview, onRemove }: Props)
               </>
             ) : <span className="small muted">{t('detailEmptySlot')}</span>}
             <div className="actions">
-              <label className={variant ? 'btn small' : 'btn small primary'}>
-                {variant ? t('detailReplace') : t('detailUpload')}
-                <input hidden type="file" accept={ACCEPT}
-                  onChange={(e) => { const file = e.target.files?.[0]; if (file) onUpload(key, file); e.target.value = ''; }} />
-              </label>
+              {canEdit && (
+                <label className={variant ? 'btn small' : 'btn small primary'}>
+                  {variant ? t('detailReplace') : t('detailUpload')}
+                  <input hidden type="file" accept={ACCEPT}
+                    onChange={(e) => { const file = e.target.files?.[0]; if (file) onUpload(key, file); e.target.value = ''; }} />
+                </label>
+              )}
               {variant && <button className="btn small" onClick={() => onPreview(key)}>{t('detailPreview')}</button>}
-              {variant && (
+              {variant && canEdit && (
                 <button className="btn small ghost"
                   onClick={() => { if (window.confirm(t('detailRemoveConfirm', { variant: name }))) onRemove(key); }}>
                   {t('detailRemove')}
