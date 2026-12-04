@@ -8,7 +8,7 @@ host="${1:?host name of the Function App}"
 status() { curl -s -o /dev/null -w '%{http_code}' -X "$1" "https://$host$2"; }
 
 fail=0
-for route in "GET /api/admin/artifacts" "GET /api/me/artifacts" "POST /api/roles"; do
+for route in "GET /api/manage/artifacts" "GET /api/me/artifacts" "POST /api/roles"; do
   read -r method path <<<"$route"
   code="$(status "$method" "$path")"
   if [[ "$code" != "401" ]]; then echo "::error::$method $path answered $code, expected 401"; fail=1; fi

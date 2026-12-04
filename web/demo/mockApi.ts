@@ -140,18 +140,18 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     }
   }
 
-  if (path.startsWith('/api/admin/')) {
+  if (path.startsWith('/api/manage/')) {
     if (!me.roles.includes('share_admin')) return respond(403, { error: 'forbidden' });
     const body = await readBody(init);
-    if (path === '/api/admin/overview/externals') return respond(200, { items: await externalOverview(store, clock) });
-    if (path === '/api/admin/overview/internals') return respond(200, { items: await internalOverview(store, clock) });
-    if (path === '/api/admin/artifacts') {
+    if (path === '/api/manage/overview/externals') return respond(200, { items: await externalOverview(store, clock) });
+    if (path === '/api/manage/overview/internals') return respond(200, { items: await internalOverview(store, clock) });
+    if (path === '/api/manage/artifacts') {
       if (method === 'GET') return respond(200, { items: await admin.listArtifacts(deps) });
       return respond(201, await admin.createArtifact(deps, me, {
         title: str(body.title), description: str(body.description), titleEn: str(body.titleEn), descriptionEn: str(body.descriptionEn),
       }));
     }
-    const parts = path.replace('/api/admin/artifacts/', '').split('/');
+    const parts = path.replace('/api/manage/artifacts/', '').split('/');
     const [id = '', sub, grantId, tail] = parts;
     if (parts.length === 1) {
       if (method === 'GET') return respond(200, await admin.artifactDetails(deps, id));

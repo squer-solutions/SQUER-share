@@ -23,6 +23,8 @@ test('only the content and MCP functions live under the excluded paths', () => {
   for (const [file, route] of routes) {
     if (route.startsWith('content')) assert.equal(file, 'content.ts', route);
     if (route.startsWith('mcp')) assert.equal(file, 'mcp.ts', route);
+    // Azure Functions reserves the prefix "admin"; such functions fail to start in Azure.
+    assert.doesNotMatch(route, /^admin(\/|$)/, `${file}: route ${route} uses the reserved prefix admin`);
   }
   const mcp = readFileSync(new URL('mcp.ts', dir), 'utf8');
   assert.doesNotMatch(mcp, /principalOf|x-ms-client-principal'\)/, 'the MCP endpoint must not trust the principal header');

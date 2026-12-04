@@ -40,7 +40,7 @@ export const guestApi = {
     call<OpenedArtifact>('POST', `/api/me/artifacts/${encodeURIComponent(id)}/open`, { language, device }),
 };
 
-const base = (id: string) => `/api/admin/artifacts/${encodeURIComponent(id)}`;
+const base = (id: string) => `/api/manage/artifacts/${encodeURIComponent(id)}`;
 
 export interface ArtifactTexts {
   title: string;
@@ -50,8 +50,8 @@ export interface ArtifactTexts {
 }
 
 export const adminApi = {
-  list: () => call<{ items: ArtifactSummary[] }>('GET', '/api/admin/artifacts').then((data) => data.items),
-  create: (texts: ArtifactTexts) => call<Artifact>('POST', '/api/admin/artifacts', texts),
+  list: () => call<{ items: ArtifactSummary[] }>('GET', '/api/manage/artifacts').then((data) => data.items),
+  create: (texts: ArtifactTexts) => call<Artifact>('POST', '/api/manage/artifacts', texts),
   details: (id: string) => call<ArtifactDetails>('GET', base(id)),
   update: (id: string, input: Partial<ArtifactTexts> & { archived?: boolean }) => call<Artifact>('PATCH', base(id), input),
   upload: (id: string, variant: VariantKey, file: File) =>
@@ -65,6 +65,6 @@ export const adminApi = {
   revoke: (id: string, grantId: string) => call<Grant>('DELETE', `${base(id)}/grants/${encodeURIComponent(grantId)}`),
   recordInvitation: (id: string, grantId: string) =>
     call<unknown>('POST', `${base(id)}/grants/${encodeURIComponent(grantId)}/invitations`),
-  externals: () => call<{ items: ExternalPerson[] }>('GET', '/api/admin/overview/externals').then((data) => data.items),
-  internals: () => call<{ items: InternalPerson[] }>('GET', '/api/admin/overview/internals').then((data) => data.items),
+  externals: () => call<{ items: ExternalPerson[] }>('GET', '/api/manage/overview/externals').then((data) => data.items),
+  internals: () => call<{ items: InternalPerson[] }>('GET', '/api/manage/overview/internals').then((data) => data.items),
 };
