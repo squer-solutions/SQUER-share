@@ -408,3 +408,16 @@ details.more[open] > summary { margin-bottom: var(--space-3); }
 
 /* Stage 2: the place of an artifact below its title in the details of the user list */
 table.details .sub-t { display: block; }
+
+/* Search and pages on the server (S-79 to S-81): scope switch and order in the bar, place of a hit, "Mehr laden" */
+.bar { flex-wrap: wrap; }
+.bar .spacer { flex: 1; }
+.bar select.sort { width: auto; min-height: 30px; padding: 2px 8px; font-size: 13px; }
+.sub-t.hit-place { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-t.hit-place svg { flex: none; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .bar .search { max-width: none; flex-basis: 100%; }
+  .bar .spacer { display: none; }
+  .sub-t.hit-place { white-space: normal; }
+}

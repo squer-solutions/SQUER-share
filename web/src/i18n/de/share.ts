@@ -355,7 +355,7 @@ export const share = {
   folderDeleteConfirm: 'Ordner „{name}“ löschen? Das geht nur, wenn er leer ist.',
   folderDeleteFailed: 'Der Ordner ist nicht leer. Verschieben oder löschen Sie zuerst seinen Inhalt.',
   folderInfo: 'Ordner · {count} Artefakt(e)',
-  listSearch: 'Nach Titel suchen',
+  listSearch: 'Titel, Beschreibung oder Datei suchen',
   listNoMatch: 'Kein Treffer.',
   colName: 'Name',
   colShared: 'Geteilt',
@@ -429,6 +429,18 @@ export const share = {
   usersViaWorkspace: 'über Workspace {name}',
   usersManageInWorkspace: 'im Workspace verwalten',
   usersOnlyWorkspace: 'nur mit Recht im Workspace / Admin',
+  // Search and pages on the server (S-79 to S-81)
+  listMore: 'Mehr laden',
+  listShown: '{shown} von {total} angezeigt',
+  searchHits: '{count} Treffer',
+  searchLoading: 'Sucht …',
+  searchScope: 'Suchbereich',
+  searchScopeHere: 'In „{name}“',
+  searchScopeAll: 'Überall',
+  sortLabel: 'Sortierung',
+  sort_updated: 'Zuletzt geändert',
+  sort_title: 'Titel A–Z',
+  placeOf: 'Ablage von {name}',
 } as const;
 
 export type ShareTexts = { [K in keyof typeof share]: string};

@@ -1,11 +1,12 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { formatDate, useI18n } from '../i18n/index.js';
 import { adminApi, peopleApi } from '../lib/api.js';
 import { navigate } from '../lib/router.js';
 import { usersPath, type UserFilter } from '../lib/routes.js';
-import type { BulkResult, ExternalAccess, Me, UserKind, UserPerson } from '../lib/types.js';
+import { PAGE_SIZE, reloadSize, useDebounced } from '../lib/search.js';
+import type { BulkResult, ExternalAccess, Me, UserKind, UserPerson, UsersPage } from '../lib/types.js';
 import {
-  changeable, countUsers, domainOf, extendable, filterUsers, initials, removable, revocable, shortName, userKey, type StatusFilter,
+  changeable, domainOf, extendable, initials, removable, revocable, shortName, userKey, type StatusFilter,
 } from '../lib/users.js';
 import { localized } from '../lib/variants.js';
 import { ExpiryDialog, InviteUserDialog, ReinviteDialog } from './UserDialogs.js';
@@ -15,6 +16,11 @@ import { UserMenu, type MenuEntry } from './UserMenu.js';
 const KINDS: readonly UserFilter[] = ['all', 'external', 'internal'];
 const STATUSES: readonly StatusFilter[] = ['active', 'expired', 'revoked'];
 
+/** The people loaded so far, with the request they answer. */
+interface Loaded extends UsersPage {
+  key: string;
+}
+
 type Dialog =
   | { type: 'invite'; kind: UserKind; email?: string; excluded?: string[] }
   | { type: 'reinvite'; person: UserPerson }
@@ -23,12 +29,16 @@ type Dialog =
 /**
  * Everybody with access, externals and colleagues in one list. The API sends only people of
  * artifacts the signed-in person may see, each with only those artifacts; the menu offers only what
- * the person may do there, and the API checks every action again.
+ * the person may do there, and the API checks every action again. Search, kind, status and pages
+ * are the API's work as well (S-81): the field asks it when typing pauses, "Mehr laden" fetches the
+ * next people.
  */
 export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
   const { t, language } = useI18n();
-  const [items, setItems] = useState<UserPerson[] | null>(null);
+  const [page, setPage] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const [version, setVersion] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -36,13 +46,41 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
 
-  const load = useCallback(() => {
-    adminApi.users().then((next) => { setItems(next); setFailed(false); }, () => setFailed(true));
-  }, []);
-  useEffect(load, [load]);
+  const text = useDebounced(search.trim());
+  const key = JSON.stringify([kind, text, status]);
+  const loaded = page?.key === key ? page : null;
+  const shown = loaded?.items ?? [];
+  const filtered = text !== '' || status !== null || kind !== 'all';
+  // The numbers of the switch stay while the next answer is on its way.
+  const counts = page?.counts ?? { all: 0, external: 0, internal: 0 };
+  const latest = useRef({ rows: 0 });
+  latest.current = { rows: shown.length };
 
-  const counts = countUsers(items ?? []);
-  const shown = filterUsers(items ?? [], { kind, search, status });
+  const load = useCallback(() => setVersion((count) => count + 1), []);
+  useEffect(() => {
+    let current = true;
+    setFailed(false);
+    setMore('idle');
+    // After a change the people shown are loaded again, as many as there were.
+    adminApi.usersPage({ q: text, kind, status: status ?? undefined, limit: reloadSize(latest.current.rows) })
+      .then((data) => { if (current) setPage({ ...data, key }); }, () => { if (current) setFailed(true); });
+    return () => { current = false; };
+    // The key describes kind, search text and status completely.
+  }, [key, version]);
+
+  async function loadMore(from: Loaded) {
+    if (from.nextCursor === null) return;
+    setMore('loading');
+    try {
+      const next = await adminApi.usersPage({ q: text, kind, status: status ?? undefined, limit: PAGE_SIZE, cursor: from.nextCursor });
+      // Dropped when the list was loaded anew in the meantime.
+      setPage((now) => (now === from ? { ...next, items: [...from.items, ...next.items], key: from.key } : now));
+      setMore('idle');
+    } catch {
+      setMore('failed');
+    }
+  }
+
   const fail = () => setNotice({ text: t('error'), ok: false });
 
   /** Runs an action on all artifacts of a person and says how many were changed and how many were not allowed. */
@@ -154,10 +192,9 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
           </span>
         </div>
         {failed && <p className="error pad">{t('error')}</p>}
-        {!failed && !items && <p className="muted pad">{t('loading')}</p>}
-        {items?.length === 0 && <p className="muted pad">{t('usersEmpty')}</p>}
-        {items && items.length > 0 && shown.length === 0 && <p className="muted pad">{t('usersNoMatch')}</p>}
-        {shown.length > 0 && (
+        {!failed && !loaded && <p className="muted pad">{t(text === '' ? 'loading' : 'searchLoading')}</p>}
+        {!failed && loaded?.total === 0 && <p className="muted pad">{t(filtered ? 'usersNoMatch' : 'usersEmpty')}</p>}
+        {!failed && shown.length > 0 && (
           <table className="cardable users">
             <thead>
               <tr>
@@ -207,6 +244,15 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
               })}
             </tbody>
           </table>
+        )}
+        {!failed && loaded && loaded.nextCursor !== null && (
+          <div className="pager">
+            <span className="small muted">{t('listShown', { shown: shown.length, total: loaded.total })}</span>
+            <button type="button" className="btn" disabled={more === 'loading'} onClick={() => { void loadMore(loaded); }}>
+              {t(more === 'loading' ? 'loading' : 'listMore')}
+            </button>
+            {more === 'failed' && <span className="error small" role="alert">{t('error')}</span>}
+          </div>
         )}
       </section>
       {dialog?.type === 'invite' && (

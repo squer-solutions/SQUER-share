@@ -291,3 +291,31 @@ export function isAdmin(me: Me | null): boolean {
 export function isInternal(me: Me | null): boolean {
   return me?.provider === 'aad' && (me.roles.includes('share_admin') || me.roles.includes('employee'));
 }
+
+/** Where a listed artifact lies: the workspace and the folder names from the top level down (api/src/services/admin.ts). */
+export interface ListedPlace {
+  workspaceId: string;
+  workspaceName: string;
+  folders: string[];
+}
+
+/** A row of the artifact list or of a search result; place is null in a private space. */
+export interface ArtifactHit extends ArtifactSummary {
+  place: ListedPlace | null;
+}
+
+/** One page of a list the API searches, sorts and cuts (S-80). */
+export interface Page<T> {
+  items: T[];
+  /** Null after the last page. */
+  nextCursor: string | null;
+  /** Rows that match in the whole list, not only on this page. */
+  total: number;
+}
+
+export type ArtifactSort = 'updated' | 'title';
+
+export interface UsersPage extends Page<UserPerson> {
+  /** People that match search text and status, by kind. */
+  counts: Record<'all' | 'external' | 'internal', number>;
+}

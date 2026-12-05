@@ -1,7 +1,9 @@
 import { RANK, workspaceLevel, type Access } from '../domain/access.js';
 import { grantStatus, type GrantStatus } from '../domain/grants.js';
+import { paginate, type Page, type PageRequest } from '../domain/paging.js';
 import { expiresSoon, personState, type PersonStatus } from '../domain/people.js';
 import type { Clock, ShareStore } from '../domain/ports.js';
+import { matchesSearch, searchTerms } from '../domain/search.js';
 import type { Artifact, Folder, Grant, Invitation, MemberLevel, Principal, ViewEvent, Workspace } from '../domain/types.js';
 import { folderPath } from '../domain/workspaces.js';
 import { artifactsWithAccess } from './admin.js';
@@ -248,4 +250,49 @@ export async function usersOverview(store: ShareStore, clock: Clock, viewer: Pri
   const data = await snapshot(store, viewer);
   return [...externals(data, clock.now()), ...internals(data)]
     .sort((a, b) => a.email.localeCompare(b.email) || a.kind.localeCompare(b.kind));
+}
+
+/** Which kind of people a list shows. */
+export type UserKindFilter = 'all' | 'external' | 'internal';
+
+/** The choices of the status filter; people whose access ends soon ("expiring") are active. */
+export type UserStatusFilter = 'active' | 'expired' | 'revoked';
+
+export interface UsersQuery extends PageRequest {
+  /** Search text: every word must occur in the address or in a title (German, English) of one of the person's artifacts. */
+  q?: string | undefined;
+  kind?: UserKindFilter | undefined;
+  status?: UserStatusFilter | undefined;
+}
+
+export interface UsersPage extends Page<UserPerson> {
+  /** People that match the search text and the status, by kind; the numbers of the switch "Alle / Extern / Intern". */
+  counts: Record<UserKindFilter, number>;
+}
+
+function statusMatches(status: PersonStatus, wanted: UserStatusFilter | undefined): boolean {
+  if (wanted === undefined) return true;
+  return wanted === 'active' ? status === 'active' || status === 'expiring' : status === wanted;
+}
+
+function personFields(person: UserPerson): string[] {
+  return [person.email, ...[...person.grants, ...person.memberships].flatMap((item) => [item.artifactTitle, item.artifactTitleEn])];
+}
+
+/**
+ * One page of the page "Benutzer", narrowed by search text, kind and status (S-81). The people are
+ * built as in usersOverview, only from artifacts the viewer may see; search, filters, counts and
+ * cursor work on that list, so they never contain or count anybody else. Sorted by address.
+ */
+export async function usersPage(store: ShareStore, clock: Clock, viewer: Principal, query: UsersQuery = {}): Promise<UsersPage> {
+  const terms = searchTerms(query.q);
+  const kind = query.kind ?? 'all';
+  const matching = (await usersOverview(store, clock, viewer))
+    .filter((person) => statusMatches(person.status, query.status) && matchesSearch(terms, personFields(person)));
+  const external = matching.filter((person) => person.kind === 'external').length;
+  const page = paginate(
+    matching.filter((person) => kind === 'all' || person.kind === kind),
+    (person) => ({ key: person.email, id: person.kind }), 'email', 'asc', query,
+  );
+  return { ...page, counts: { all: matching.length, external, internal: matching.length - external } };
 }

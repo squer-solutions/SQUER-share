@@ -6,7 +6,7 @@ import { returnPath } from '../src/lib/login.js';
 import { movedPath, parseRoute, usersPath } from '../src/lib/routes.js';
 import type { Access, ArtifactMember, ExternalAccess, InternalAccess, PersonStatus, UserPerson } from '../src/lib/types.js';
 import {
-  changeable, countUsers, domainOf, extendable, filterUsers, initials, mayAdd, removable, revocable, shortName, userKey,
+  changeable, domainOf, extendable, initials, mayAdd, removable, revocable, shortName, userKey,
 } from '../src/lib/users.js';
 
 const REF = { artifactId: 'a', artifactTitle: 'Pitch', artifactTitleEn: '', archived: false, deleted: false, ownerEmail: 'ben@squer.io', canShare: true, place: null };
@@ -51,45 +51,11 @@ describe('user list: routes', () => {
   });
 });
 
-describe('user list: filters', () => {
-  const people = [
-    external('maria.huber@raiffeisen.example', 'active'),
-    external('einkauf@erste.example', 'expiring'),
-    external('alt@erste.example', 'expired', [grant({ status: 'expired', artifactTitle: 'Angebot' })]),
-    external('weg@beispiel.example', 'revoked', [grant({ status: 'revoked' })]),
-    internal('anna.kollegin@squer.io'),
-    // The same address can be a member and, through an invitation, an external person.
-    external('anna.kollegin@squer.io', 'active'),
-  ];
-  const emails = (query: Partial<Parameters<typeof filterUsers>[1]>) =>
-    filterUsers(people, { kind: 'all', search: '', status: null, ...query }).map((person) => person.email);
-
-  it('counts all, external and internal people', () => {
-    expect(countUsers(people)).toEqual({ all: 6, external: 5, internal: 1 });
-    expect(countUsers([])).toEqual({ all: 0, external: 0, internal: 0 });
+// Search, kind and status are filtered by the API (api/tests/search.test.ts).
+describe('user list: rows', () => {
+  it('keeps a member and an external person with the same address apart', () => {
+    const people = [internal('anna.kollegin@squer.io'), external('anna.kollegin@squer.io', 'active')];
     expect(new Set(people.map(userKey)).size).toBe(people.length);
-  });
-
-  it('narrows by kind', () => {
-    expect(emails({ kind: 'internal' })).toEqual(['anna.kollegin@squer.io']);
-    expect(emails({ kind: 'external' })).toHaveLength(5);
-    expect(emails({})).toHaveLength(6);
-  });
-
-  it('searches name, address, domain and artifact title, ignoring case and blanks', () => {
-    expect(emails({ search: ' Huber ' })).toEqual(['maria.huber@raiffeisen.example']);
-    expect(emails({ search: 'erste.example' })).toEqual(['einkauf@erste.example', 'alt@erste.example']);
-    expect(emails({ search: 'angebot' })).toEqual(['alt@erste.example']);
-    expect(emails({ search: 'gibt es nicht' })).toEqual([]);
-  });
-
-  it('filters by status; people whose access ends soon are active', () => {
-    expect(emails({ status: 'active', kind: 'external' })).toEqual(['maria.huber@raiffeisen.example', 'einkauf@erste.example', 'anna.kollegin@squer.io']);
-    expect(emails({ status: 'expired' })).toEqual(['alt@erste.example']);
-    expect(emails({ status: 'revoked' })).toEqual(['weg@beispiel.example']);
-    expect(emails({ status: 'active', kind: 'internal' })).toEqual(['anna.kollegin@squer.io']);
-    expect(emails({ status: 'expired', kind: 'internal' })).toEqual([]);
-    expect(emails({ status: 'active', search: 'erste' })).toEqual(['einkauf@erste.example']);
   });
 
   it('shows the person in a short form', () => {

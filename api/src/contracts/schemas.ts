@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { MAX_CURSOR_LENGTH, MAX_PAGE_SIZE } from '../domain/paging.js';
+import { MAX_SEARCH_LENGTH } from '../domain/search.js';
 
 const isoDate = z.string().max(40).refine((value) => Number.isFinite(Date.parse(value)), 'not a date');
 
@@ -71,3 +73,20 @@ const personEmail = z.string().trim().min(3).max(254);
 export const personRef = z.object({ email: personEmail });
 export const personExpiry = z.object({ email: personEmail, expiresAt: isoDate.nullable() });
 export const personExtend = z.object({ email: personEmail, days: z.union([z.literal(30), z.literal(90)]) });
+
+/** Query parameters of a paged list (S-80); all optional. Without limit the whole list comes in one page. */
+const paging = {
+  q: z.string().trim().max(MAX_SEARCH_LENGTH).optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
+  cursor: z.string().min(1).max(MAX_CURSOR_LENGTH).optional(),
+};
+
+/** GET manage/artifacts: search text, page and sort order. */
+export const artifactListQuery = z.object({ ...paging, sort: z.enum(['updated', 'title']).default('updated') });
+
+/** POST manage/overview/users: search text, kind, status and page, in the body. */
+export const usersQuery = z.object({
+  ...paging,
+  kind: z.enum(['all', 'external', 'internal']).default('all'),
+  status: z.enum(['active', 'expired', 'revoked']).optional(),
+});
