@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { translate, useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
+import { useEscape } from '../lib/useEscape.js';
 import { bodyToHtml, draftMemberMailMany } from '../lib/invitation.js';
 import { sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
 import { portalUrl } from '../lib/portal.js';
@@ -33,6 +34,7 @@ export function InviteInternalDialog({ email: fixedEmail, senderEmail, header, o
   const [notify, setNotify] = useState(true);
   const [step, setStep] = useState<'choose' | 'text'>('choose');
   const [busy, setBusy] = useState(false);
+  useEscape(onCancel, !busy);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {

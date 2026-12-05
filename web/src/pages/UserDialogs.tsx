@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
+import { useEscape } from '../lib/useEscape.js';
 import { bodyToHtml, draftMultiInvitation, expiryFrom } from '../lib/invitation.js';
 import { sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
 import { portalUrl } from '../lib/portal.js';
@@ -54,6 +55,7 @@ export function ExpiryDialog({ title, hint, onSave, onCancel }: ExpiryProps) {
   const [choice, setChoice] = useState('30');
   const [date, setDate] = useState('');
   const [busy, setBusy] = useState(false);
+  useEscape(onCancel, !busy);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -107,6 +109,7 @@ export function ReinviteDialog({ person, senderEmail, onDone, onCancel }: Reinvi
     sender: senderEmail,
   }));
   const [busy, setBusy] = useState(false);
+  useEscape(onCancel, !busy);
   const [message, setMessage] = useState<string | null>(null);
 
   // The proposal is drafted once when the dialog opens.

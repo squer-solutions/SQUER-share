@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { formatDate, useI18n, type Language } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
+import { useEscape } from '../lib/useEscape.js';
 import { bodyToHtml, draftMultiInvitation, expiryFrom } from '../lib/invitation.js';
 import { mailConfigured, sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
 import { portalUrl } from '../lib/portal.js';
@@ -37,6 +38,7 @@ export function InvitePersonDialog({ email: fixedEmail, excluded = [], senderEma
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
+  useEscape(onCancel, !busy);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {

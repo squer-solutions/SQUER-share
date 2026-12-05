@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { translate, useI18n, type Language } from '../i18n/index.js';
 import { bodyToHtml, draftMemberMail } from '../lib/invitation.js';
+import { useEscape } from '../lib/useEscape.js';
 import { mailConfigured, sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
 import { portalUrl } from '../lib/portal.js';
 import type { Artifact, ArtifactMember } from '../lib/types.js';
@@ -32,6 +33,7 @@ export function MemberMailDialog({ artifact, member, senderEmail, onClose }: Pro
   const [subject, setSubject] = useState(draft(uiLanguage).subject);
   const [body, setBody] = useState(draft(uiLanguage).body);
   const [busy, setBusy] = useState(false);
+  useEscape(onClose, !busy);
   const [message, setMessage] = useState<string | null>(null);
 
   function switchLanguage(next: Language) {
