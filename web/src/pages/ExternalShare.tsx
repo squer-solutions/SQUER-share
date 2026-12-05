@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { formatDate, formatDateTime, useI18n } from '../i18n/index.js';
+import { addressProblem } from '../lib/addresses.js';
 import { adminApi } from '../lib/api.js';
+import { useInternalDomains } from '../lib/settings.js';
 import { initialExpiryChoice } from '../lib/expiry.js';
 import { expiryFrom } from '../lib/invitation.js';
 import type { DefaultExpiry, GrantView } from '../lib/types.js';
@@ -10,20 +12,34 @@ import type { InviteTarget } from './InviteDialog.js';
 interface InviteFormProps {
   /** The workspace the artifact lies in: its default expiry is preselected; every other period stays selectable. */
   workspace?: { name: string; defaultExpiry: DefaultExpiry };
+  /** Address the form starts with, e.g. after "invite as external" in the internal tab. */
+  initialEmail?: string;
   onInvite(target: InviteTarget): void;
+  /** Offered next to "this is a SQUER address": continue with it as a member. */
+  onShareInternal?(email: string): void;
 }
 
-/** Sharing with externals: the invitation form and the table of invited people, as before; only moved here. */
-export function InviteForm({ workspace, onInvite }: InviteFormProps) {
+/**
+ * Sharing with externals: the invitation form and the table of invited people. A SQUER address is
+ * refused here before anything is shown (S-85); colleagues are members, not guests.
+ */
+export function InviteForm({ workspace, initialEmail = '', onInvite, onShareInternal }: InviteFormProps) {
   const { t } = useI18n();
-  const [email, setEmail] = useState('');
+  const domains = useInternalDomains();
+  const [email, setEmail] = useState(initialEmail);
+  const [internal, setInternal] = useState<string | null>(null);
   const preset = workspace?.defaultExpiry ?? null;
   const [choice, setChoice] = useState(() => initialExpiryChoice(preset));
   const [date, setDate] = useState('');
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    onInvite({ kind: 'new', email: email.trim().toLowerCase(), expiresAt: expiryFrom(choice, date, new Date()) });
+    const address = email.trim().toLowerCase();
+    if (addressProblem(address, 'external', domains)) {
+      setInternal(address);
+      return;
+    }
+    onInvite({ kind: 'new', email: address, expiresAt: expiryFrom(choice, date, new Date()) });
     setEmail('');
   }
 
@@ -32,10 +48,16 @@ export function InviteForm({ workspace, onInvite }: InviteFormProps) {
       <p className="hint small">{t('inviteHint')}</p>
       <div className="row">
         <input type="email" required placeholder={t('inviteEmail')} aria-label={t('inviteEmail')} value={email}
-          onChange={(e) => setEmail(e.target.value)} style={{ flex: '1 1 240px' }} />
+          onChange={(e) => { setEmail(e.target.value); setInternal(null); }} style={{ flex: '1 1 240px' }} />
         <ExpiryPicker choice={choice} date={date} onChange={(c, d) => { setChoice(c); setDate(d); }} />
         <button className="btn primary">{t('inviteStart')}</button>
       </div>
+      {internal !== null && (
+        <p className="error" role="alert">
+          {t('problem_address_internal')}{' '}
+          {onShareInternal && <button type="button" className="btn small" onClick={() => onShareInternal(internal)}>{t('problemShareInternal')}</button>}
+        </p>
+      )}
       {workspace && preset !== null && (
         <p className="small muted">
           {t('inviteWorkspaceDefault', { name: workspace.name, period: preset === 'unlimited' ? t('grantUnlimited') : t('grantDays', { days: preset }) })}

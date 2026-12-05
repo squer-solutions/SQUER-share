@@ -35,6 +35,17 @@ function listPlace(request: HttpRequest): admin.ListPlace {
   return filter.data;
 }
 
+/**
+ * What the dialogs of the portal need to check an input early (S-84): the mail domains that count
+ * as SQUER addresses. The services decide with the same list; this only saves a round trip.
+ */
+app.http('adminSettings', {
+  methods: ['GET'],
+  route: 'manage/settings',
+  authLevel: 'anonymous',
+  handler: withRole(INTERNAL, async () => json(200, { internalDomains: deps().internalDomains })),
+});
+
 app.http('adminArtifacts', {
   methods: ['GET', 'POST'],
   route: 'manage/artifacts',

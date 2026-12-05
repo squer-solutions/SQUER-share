@@ -1,3 +1,4 @@
+import { nameKey } from './names.js';
 import type { ArtifactMember, Folder } from './types.js';
 
 /** A workspace always keeps at least one member with "edit", so somebody can manage it (S-40). */
@@ -56,16 +57,8 @@ export function mayCreateFolder(folders: readonly Folder[], parentId: string | n
   return depth > 0 && depth < MAX_FOLDER_DEPTH;
 }
 
-/** Used when the Function App sets no INTERNAL_DOMAINS; the same standard as the sign-in page (S-60). */
-export const DEFAULT_INTERNAL_DOMAINS: readonly string[] = ['squer.io'];
-
-/**
- * Whether a normalized address belongs to one of the internal mail domains: the exact domain only,
- * no subdomain. This is input hygiene for new workspace members in the connector (S-78), not a
- * right: rights come only from the sign-in through the SQUER tenant (domain/access.ts).
- */
-export function isInternalAddress(email: string, domains: readonly string[]): boolean {
-  const at = email.lastIndexOf('@');
-  if (at < 1) return false;
-  return domains.includes(email.slice(at + 1));
+/** Whether another folder on the same level (same parent) carries this name already, compared by nameKey (S-87). */
+export function folderNameTaken(folders: readonly Folder[], parentId: string | null, name: string, exceptId?: string): boolean {
+  const key = nameKey(name);
+  return folders.some((folder) => folder.id !== exceptId && folder.parentId === parentId && nameKey(folder.name) === key);
 }

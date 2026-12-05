@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { formatDate, useI18n, type Language } from '../i18n/index.js';
+import { addressProblem } from '../lib/addresses.js';
 import { adminApi } from '../lib/api.js';
+import { problemKey } from '../lib/problems.js';
+import { useInternalDomains } from '../lib/settings.js';
 import { useEscape } from '../lib/useEscape.js';
 import { bodyToHtml, draftMultiInvitation, expiryFrom } from '../lib/invitation.js';
 import { mailConfigured, sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
@@ -52,6 +55,9 @@ export function InvitePersonDialog({ email: fixedEmail, excluded = [], senderEma
   const expiresAt = expiryFrom(choice, date, new Date());
   const links = chosen.map((item) => portalUrl(`/a/${item.id}`));
   const target = email.trim().toLowerCase();
+  // Colleagues are shared with internally (S-85); a fixed address is a person invited already.
+  const domains = useInternalDomains();
+  const wrong = fixedEmail ? null : addressProblem(target, 'external', domains);
 
   function draft(next: Language) {
     return draftMultiInvitation({
@@ -88,9 +94,9 @@ export function InvitePersonDialog({ email: fixedEmail, excluded = [], senderEma
     const grants: { artifactId: string; grantId: string }[] = [];
     try {
       for (const item of chosen) grants.push({ artifactId: item.id, grantId: (await adminApi.grant(item.id, target, expiresAt)).id });
-    } catch {
+    } catch (error) {
       if (grants.length === 0) {
-        setMessage(t('error'));
+        setMessage(t(problemKey(error)));
         setBusy(false);
         return;
       }
@@ -120,6 +126,7 @@ export function InvitePersonDialog({ email: fixedEmail, excluded = [], senderEma
               <label className="field"><span>{t('inviteEmail')}</span>
                 <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
             )}
+            {wrong && <p className="error" role="alert">{t(wrong)}</p>}
             <div className="field"><span>{t('extInviteArtifacts')}</span>
               {!artifacts && <p className="muted">{t('loading')}</p>}
               {artifacts?.length === 0 && <p className="muted">{t('extInviteNone')}</p>}
@@ -138,7 +145,7 @@ export function InvitePersonDialog({ email: fixedEmail, excluded = [], senderEma
             {message && <p className="error">{message}</p>}
             <div className="actions">
               <button type="button" className="btn" onClick={onCancel}>{t('cancel')}</button>
-              <button className="btn primary" disabled={selected.length === 0 || target === ''}>{t('extInviteShowText')}</button>
+              <button className="btn primary" disabled={selected.length === 0 || target === '' || wrong !== null}>{t('extInviteShowText')}</button>
             </div>
           </form>
         ) : (

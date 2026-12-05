@@ -1,10 +1,8 @@
 import { isAdmin } from '../domain/access.js';
 import { ShareError } from '../domain/errors.js';
-import { isValidEmail, normalizeEmail } from '../domain/grants.js';
 import type { Principal } from '../domain/types.js';
-import { DEFAULT_INTERNAL_DOMAINS, isInternalAddress } from '../domain/workspaces.js';
 import { recordActivity } from './activityLog.js';
-import type { AdminDeps } from './admin.js';
+import { checkedEmail, requireExternalAddress, type AdminDeps } from './admin.js';
 
 /**
  * "Person löschen" on the page "Benutzer" (S-82): an admin removes an external person for good.
@@ -22,9 +20,7 @@ export interface PersonDeleted {
   account: 'removed' | 'absent' | 'failed';
 }
 
-export interface PersonDeleteDeps extends AdminDeps {
-  internalDomains?: readonly string[];
-}
+export type PersonDeleteDeps = AdminDeps;
 
 /**
  * Removes every grant of the address with its invitation records, then deletes the account of the
@@ -36,11 +32,8 @@ export interface PersonDeleteDeps extends AdminDeps {
  */
 export async function deletePerson(deps: PersonDeleteDeps, principal: Principal, address: string): Promise<PersonDeleted> {
   if (!isAdmin(principal)) throw new ShareError('forbidden', 'only admins delete a person');
-  const email = normalizeEmail(address);
-  if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
-  if (isInternalAddress(email, deps.internalDomains ?? DEFAULT_INTERNAL_DOMAINS)) {
-    throw new ShareError('invalid', 'internal people cannot be deleted');
-  }
+  const email = checkedEmail(address);
+  requireExternalAddress(deps, email);
   const grants = await deps.store.listGrantsByEmail(email);
   for (const grant of grants) {
     await deps.store.deleteInvitationsByGrant(grant.artifactId, grant.id);

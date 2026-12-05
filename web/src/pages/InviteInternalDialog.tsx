@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { translate, useI18n } from '../i18n/index.js';
+import { addressProblem } from '../lib/addresses.js';
 import { adminApi } from '../lib/api.js';
+import { problemKey } from '../lib/problems.js';
+import { useInternalDomains } from '../lib/settings.js';
 import { useEscape } from '../lib/useEscape.js';
 import { bodyToHtml, draftMemberMailMany } from '../lib/invitation.js';
 import { sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
@@ -44,7 +47,10 @@ export function InviteInternalDialog({ email: fixedEmail, senderEmail, header, o
   }, []);
 
   const target = email.trim().toLowerCase();
-  const offered = (artifacts ?? []).filter((item) => mayAdd(item, senderEmail, target, level));
+  // Only colleagues are added here (S-84); a fixed address is an entry that exists already.
+  const domains = useInternalDomains();
+  const wrong = fixedEmail ? null : addressProblem(target, 'internal', domains);
+  const offered = wrong ? [] : (artifacts ?? []).filter((item) => mayAdd(item, senderEmail, target, level));
   const chosen = offered.filter((item) => selected.includes(item.id));
   const links = chosen.map((item) => portalUrl(`/admin/a/${item.id}`));
   const text = useMailText((language) => draftMemberMailMany({
@@ -67,9 +73,9 @@ export function InviteInternalDialog({ email: fixedEmail, senderEmail, header, o
         await adminApi.addMember(item.id, { email: target, level });
         added += 1;
       }
-    } catch {
+    } catch (error) {
       if (added === 0) {
-        setMessage(t('error'));
+        setMessage(t(problemKey(error)));
         setBusy(false);
         return;
       }
@@ -121,7 +127,8 @@ export function InviteInternalDialog({ email: fixedEmail, senderEmail, header, o
             </div>
             <div className="field"><span>{t('usersInternalArtifacts')}</span>
               {!artifacts && <p className="muted">{t('loading')}</p>}
-              {artifacts && offered.length === 0 && <p className="muted">{t('usersInternalNone')}</p>}
+              {wrong && <p className="error" role="alert">{t(wrong)}</p>}
+              {artifacts && !wrong && offered.length === 0 && <p className="muted">{t('usersInternalNone')}</p>}
               {offered.length > 0 && (
                 <div className="checklist">
                   {offered.map((item) => {

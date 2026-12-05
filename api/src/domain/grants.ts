@@ -23,6 +23,16 @@ export function activeGrantFor(grants: readonly Grant[], email: string, now: Dat
   return grants.find((grant) => grant.email === wanted && isGrantActive(grant, now));
 }
 
+/**
+ * The grant of this address that a new invitation continues (S-86): the active one, otherwise the
+ * expired one that ended last. Revoked grants never come back.
+ */
+export function openGrantFor(grants: readonly Grant[], email: string, now: Date): Grant | undefined {
+  const own = grants.filter((grant) => grant.email === email && grant.revokedAt === null);
+  return own.find((grant) => isGrantActive(grant, now))
+    ?? [...own].sort((a, b) => (b.expiresAt ?? '').localeCompare(a.expiresAt ?? ''))[0];
+}
+
 export type GrantStatus = 'active' | 'expired' | 'revoked';
 
 export function grantStatus(grant: Grant, now: Date): GrantStatus {

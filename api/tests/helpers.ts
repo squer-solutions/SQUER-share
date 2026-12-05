@@ -1,5 +1,6 @@
 import type { Clock, Ids } from '../src/domain/ports.js';
-import type { Principal } from '../src/domain/types.js';
+import type { ShareStore } from '../src/domain/ports.js';
+import type { MemberLevel, Principal } from '../src/domain/types.js';
 import { MemoryDirectory } from '../src/store/memoryDirectory.js';
 import { MemoryStore } from '../src/store/memoryStore.js';
 
@@ -30,4 +31,21 @@ export function setup() {
   const ids = sequentialIds();
   const directory = new MemoryDirectory();
   return { store, directory, ...time, ids, contentBaseUrl: 'https://content.test', portalOrigin: 'https://portal.test' };
+}
+
+/**
+ * Writes a member entry past the services, the way the portal could before internal sharing took
+ * SQUER addresses only (S-84): old data that must stay without rights and removable.
+ */
+export async function seedMember(store: ShareStore, artifactId: string, email: string, level: MemberLevel = 'read'): Promise<void> {
+  const artifact = await store.getArtifact(artifactId);
+  if (!artifact) throw new Error('artifact missing');
+  await store.putArtifact({ ...artifact, members: [...artifact.members, { email, level, addedAt: '2026-11-01T00:00:00.000Z', addedBy: employee.email }] });
+}
+
+/** The same for a workspace. */
+export async function seedWorkspaceMember(store: ShareStore, workspaceId: string, email: string, level: MemberLevel = 'read'): Promise<void> {
+  const workspace = await store.getWorkspace(workspaceId);
+  if (!workspace) throw new Error('workspace missing');
+  await store.putWorkspace({ ...workspace, members: [...workspace.members, { email, level, addedAt: '2026-11-01T00:00:00.000Z', addedBy: employee.email }] });
 }

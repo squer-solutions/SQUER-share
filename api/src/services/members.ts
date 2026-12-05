@@ -1,24 +1,18 @@
 import { memberOf, mayAddMember } from '../domain/access.js';
 import { ShareError } from '../domain/errors.js';
-import { isValidEmail, normalizeEmail } from '../domain/grants.js';
 import type { Artifact, ArtifactMember, MemberLevel, Principal } from '../domain/types.js';
-import { requireAccess, type AdminDeps } from './admin.js';
+import { checkedEmail, requireAccess, requireInternalAddress, type AdminDeps } from './admin.js';
 import { recordActivity } from './activityLog.js';
 
 /**
- * Internal sharing. Any valid address can be entered, but a member gets access only when signing
- * in through the SQUER tenant with exactly this address (domain/access.ts): an external with the
- * same address never does.
+ * Internal sharing. Only SQUER addresses become members (S-84, domain/addresses.ts); externals are
+ * invited with a grant (grantAccess). A member gets access only when signing in through the SQUER
+ * tenant with exactly this address (domain/access.ts). Entries from before the rule can still be
+ * changed and removed, so they can be cleaned up.
  */
 export interface MemberInput {
   email: string;
   level: MemberLevel;
-}
-
-function checkedEmail(value: string): string {
-  const email = normalizeEmail(value);
-  if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
-  return email;
 }
 
 async function save(deps: AdminDeps, principal: Principal, artifact: Artifact, members: ArtifactMember[]): Promise<Artifact> {
@@ -35,12 +29,17 @@ async function save(deps: AdminDeps, principal: Principal, artifact: Artifact, m
 export async function addMember(deps: AdminDeps, principal: Principal, artifactId: string, input: MemberInput): Promise<Artifact> {
   const { artifact, access } = await requireAccess(deps.store, principal, artifactId, 'share');
   const email = checkedEmail(input.email);
-  if (artifact.workspaceId === null && email === artifact.ownerEmail) throw new ShareError('invalid', 'the owner has every right already');
+  if (artifact.workspaceId === null && email === artifact.ownerEmail) {
+    throw new ShareError('invalid', 'the owner has every right already', 'owner_has_access');
+  }
   if (!mayAddMember(access, input.level)) {
     throw new ShareError('forbidden', 'members share with at most their own level');
   }
   const existing = memberOf(artifact, email);
   if (existing && !access.manageMembers) throw new ShareError('forbidden', 'only owner and admins change members');
+  // Somebody who is a member already only gets another level; the rule is for new entries.
+  if (!existing) requireInternalAddress(deps, email);
+  if (existing?.level === input.level) return artifact;
   const member: ArtifactMember = {
     email,
     level: input.level,
@@ -49,9 +48,7 @@ export async function addMember(deps: AdminDeps, principal: Principal, artifactI
   };
   const updated = await save(deps, principal, artifact, [...artifact.members.filter((item) => item.email !== email), member]);
   if (!existing) await recordActivity(deps, principal, 'member_added', updated, { email, to: member.level });
-  else if (existing.level !== member.level) {
-    await recordActivity(deps, principal, 'member_level_changed', updated, { email, from: existing.level, to: member.level });
-  }
+  else await recordActivity(deps, principal, 'member_level_changed', updated, { email, from: existing.level, to: member.level });
   return updated;
 }
 
@@ -62,11 +59,10 @@ export async function changeMember(
   const email = checkedEmail(input.email);
   const existing = memberOf(artifact, email);
   if (!existing) throw new ShareError('not_found', 'member not found');
+  if (existing.level === input.level) return artifact;
   const changed: ArtifactMember = { ...existing, level: input.level };
   const updated = await save(deps, principal, artifact, artifact.members.map((item) => (item.email === email ? changed : item)));
-  if (existing.level !== changed.level) {
-    await recordActivity(deps, principal, 'member_level_changed', updated, { email, from: existing.level, to: changed.level });
-  }
+  await recordActivity(deps, principal, 'member_level_changed', updated, { email, from: existing.level, to: changed.level });
   return updated;
 }
 

@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { createGrant, updateWorkspace } from '../src/contracts/schemas.js';
 import { defaultExpiresAt, isDefaultExpiry, parseDefaultExpiry, storedDefaultExpiry, STANDARD_GRANT_DAYS } from '../src/domain/expiry.js';
 import type { Principal } from '../src/domain/types.js';
-import { isInternalAddress } from '../src/domain/workspaces.js';
+import { isInternalAddress } from '../src/domain/addresses.js';
 import { handleRpc, parseRpc } from '../src/mcp/protocol.js';
 import { TOOLS } from '../src/mcp/tools.js';
 import * as adminService from '../src/services/admin.js';
 import * as ws from '../src/services/workspaces.js';
-import { admin, colleague, employee, guest, outsider, setup } from './helpers.js';
+import { admin, colleague, employee, guest, outsider, seedWorkspaceMember, setup } from './helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const html = new TextEncoder().encode('<h1>x</h1>');
@@ -111,7 +111,7 @@ describe('default expiry of a workspace (S-76)', () => {
   });
 });
 
-describe('internal addresses (S-78)', () => {
+describe('internal addresses (S-84)', () => {
   it('accepts only the exact internal domains', () => {
     expect(isInternalAddress('eva@squer.io', ['squer.io'])).toBe(true);
     expect(isInternalAddress('eva@nook.example', ['squer.io', 'nook.example'])).toBe(true);
@@ -310,8 +310,8 @@ describe('workspace tools of the connector (S-77)', () => {
     expect((await call(deps, employee, 'get_artifact', { artifactId: inside.id })).error).toMatch(/^not_found/);
     expect((await call(deps, employee, 'list_workspaces')).data).toEqual([]);
     expect((await call(deps, colleague, 'remove_workspace_member', { workspaceId: id, email: employee.email })).error).toMatch(/^not_found/);
-    // An external address that was entered as a member earlier (portal) can still be removed here.
-    await ws.setWorkspaceMember(deps, colleague, id, { email: guest.email, level: 'read' });
+    // An external address that was entered as a member before the rule (S-84) can still be removed here.
+    await seedWorkspaceMember(deps.store, id, guest.email);
     expect((await call(deps, colleague, 'remove_workspace_member', { workspaceId: id, email: guest.email })).data.members).toHaveLength(1);
   });
 });

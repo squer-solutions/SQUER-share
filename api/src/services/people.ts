@@ -1,9 +1,9 @@
 import { isInternal, memberOf } from '../domain/access.js';
 import { ShareError } from '../domain/errors.js';
-import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail } from '../domain/grants.js';
+import { grantStatus } from '../domain/grants.js';
 import { expiresSoon, extendedExpiry, type ExtendDays } from '../domain/people.js';
 import type { Grant, Principal } from '../domain/types.js';
-import { artifactsWithAccess, changeExpiry, revokeGrant, type AdminDeps } from './admin.js';
+import { artifactsWithAccess, changeExpiry, checkedEmail, checkedExpiry, revokeGrant, type AdminDeps } from './admin.js';
 import { removeMember } from './members.js';
 
 /**
@@ -14,17 +14,18 @@ import { removeMember } from './members.js';
  * never touched here; they are managed in the workspace. Everything else is
  * left as it is: `skipped` counts what the person may see but not change; what they may not see is
  * neither changed nor counted.
+ * Nothing here adds anybody, so the rule for new entries (S-84, S-85) does not apply: a member
+ * without a SQUER address and a grant of a SQUER address, both from before the rule, are removed,
+ * revoked and ended like any other.
  */
 export interface BulkResult {
   changed: number;
   skipped: number;
 }
 
-function checkedEmail(principal: Principal, value: string): string {
+function addressOf(principal: Principal, value: string): string {
   if (!isInternal(principal)) throw new ShareError('forbidden', 'only internal people manage access');
-  const email = normalizeEmail(value);
-  if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
-  return email;
+  return checkedEmail(value);
 }
 
 interface Split {
@@ -49,7 +50,7 @@ async function grantsOf(
 
 /** Revokes every grant of the address that is not revoked yet, on artifacts the person may share. */
 export async function revokeAllGrants(deps: AdminDeps, principal: Principal, address: string): Promise<BulkResult> {
-  const email = checkedEmail(principal, address);
+  const email = addressOf(principal, address);
   const { allowed, skipped } = await grantsOf(deps, principal, email, (grant) => grant.revokedAt === null);
   for (const grant of allowed) await revokeGrant(deps, principal, grant.artifactId, grant.id);
   return { changed: allowed.length, skipped };
@@ -59,9 +60,9 @@ export async function revokeAllGrants(deps: AdminDeps, principal: Principal, add
 export async function changeAllExpiries(
   deps: AdminDeps, principal: Principal, address: string, expiresAt: string | null,
 ): Promise<BulkResult> {
-  const email = checkedEmail(principal, address);
+  const email = addressOf(principal, address);
   const now = deps.clock.now();
-  if (!isValidExpiry(expiresAt, now)) throw new ShareError('invalid', 'expiry must be in the future');
+  checkedExpiry(expiresAt, now);
   const { allowed, skipped } = await grantsOf(deps, principal, email, (grant) => grantStatus(grant, now) === 'active');
   for (const grant of allowed) await changeExpiry(deps, principal, grant.artifactId, grant.id, expiresAt);
   return { changed: allowed.length, skipped };
@@ -74,7 +75,7 @@ export async function changeAllExpiries(
 export async function extendExpiring(
   deps: AdminDeps, principal: Principal, address: string, days: ExtendDays,
 ): Promise<BulkResult> {
-  const email = checkedEmail(principal, address);
+  const email = addressOf(principal, address);
   const now = deps.clock.now();
   const { allowed, skipped } = await grantsOf(deps, principal, email, (grant) => expiresSoon(grant, now));
   for (const grant of allowed) {
@@ -88,7 +89,7 @@ export async function extendExpiring(
  * member entries on artifacts; a membership in a workspace stays.
  */
 export async function removeFromAll(deps: AdminDeps, principal: Principal, address: string): Promise<BulkResult> {
-  const email = checkedEmail(principal, address);
+  const email = addressOf(principal, address);
   const result: BulkResult = { changed: 0, skipped: 0 };
   for (const { artifact, access } of await artifactsWithAccess(deps.store, principal)) {
     if (artifact.deletedAt !== null || !memberOf(artifact, email)) continue;

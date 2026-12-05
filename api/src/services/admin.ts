@@ -1,3 +1,4 @@
+import { DEFAULT_INTERNAL_DOMAINS, isInternalAddress } from '../domain/addresses.js';
 import { accessOf, isAdmin, isInternal, memberOf, workspaceLevel, type Access } from '../domain/access.js';
 import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
@@ -5,7 +6,8 @@ import { defaultExpiresAt } from '../domain/expiry.js';
 import { inspectFile } from '../domain/inspect.js';
 import { keepCurrentFile, pruneEarlierFiles } from './earlierFiles.js';
 import { inspectionOf, worstLevel } from '../domain/inspection.js';
-import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
+import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, openGrantFor, type GrantStatus } from '../domain/grants.js';
+import { cleanName, MAX_TITLE_LENGTH } from '../domain/names.js';
 import { paginate, type Page, type PageRequest, type Position } from '../domain/paging.js';
 import { matchesSearch, normalizeText, searchTerms } from '../domain/search.js';
 import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js';
@@ -19,6 +21,44 @@ export interface AdminDeps {
   directory: GuestDirectory;
   clock: Clock;
   ids: Ids;
+  /** Mail domains of SQUER accounts (setting INTERNAL_DOMAINS); without it only squer.io. */
+  internalDomains?: readonly string[] | undefined;
+}
+
+/** The address as it is stored and compared: trimmed, lower case. Anything that is no address is invalid. */
+export function checkedEmail(value: string): string {
+  const email = normalizeEmail(value);
+  if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address', 'address_invalid');
+  return email;
+}
+
+type Domains = Pick<AdminDeps, 'internalDomains'>;
+
+/** New internal entries (member, owner) take SQUER addresses only (S-84). */
+export function requireInternalAddress(deps: Domains, email: string): void {
+  if (!isInternalAddress(email, deps.internalDomains ?? DEFAULT_INTERNAL_DOMAINS)) {
+    throw new ShareError('invalid', 'not a SQUER address: only colleagues are added here; externals are invited to single artifacts', 'address_not_internal');
+  }
+}
+
+/** External grants never go to a SQUER address (S-85): no guest account, no grant. */
+export function requireExternalAddress(deps: Domains, email: string): void {
+  if (isInternalAddress(email, deps.internalDomains ?? DEFAULT_INTERNAL_DOMAINS)) {
+    throw new ShareError('invalid', 'this is a SQUER address: colleagues are shared with internally, as members, not invited as externals', 'address_internal');
+  }
+}
+
+/** The end of a grant as it is stored; past or no date is invalid. Null stays unlimited. */
+export function checkedExpiry(expiresAt: string | null, now: Date): string | null {
+  if (!isValidExpiry(expiresAt, now)) throw new ShareError('invalid', 'expiry must be in the future', 'expiry_invalid');
+  return expiresAt === null ? null : new Date(expiresAt).toISOString();
+}
+
+/** The title of an artifact as it is stored (domain/names.ts); the same title may exist twice (S-88). */
+function checkedTitle(value: string): string {
+  const title = cleanName(value, MAX_TITLE_LENGTH);
+  if (title === null) throw new ShareError('invalid', `title must have 1 to ${MAX_TITLE_LENGTH} characters, without line breaks or control characters`, 'name_invalid');
+  return title;
 }
 
 /** A version in a list: the verdict of its inspection without the findings; null means not inspected. */
@@ -271,11 +311,12 @@ export async function createArtifact(
   deps: AdminDeps, principal: Principal, input: ArtifactTexts & NewPlace,
 ): Promise<Artifact> {
   if (!isInternal(principal)) throw new ShareError('forbidden', 'only internal people create artifacts');
+  const title = checkedTitle(input.title);
   const target = await requireTarget(deps.store, principal, input);
   const now = deps.clock.now().toISOString();
   const artifact: Artifact = {
     id: deps.ids.id(),
-    title: input.title,
+    title,
     description: input.description,
     titleEn: input.titleEn ?? '',
     descriptionEn: input.descriptionEn ?? '',
@@ -367,13 +408,14 @@ export async function updateArtifact(
   input: Partial<ArtifactTexts> & { archived?: boolean },
 ): Promise<Artifact> {
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'edit');
+  const title = input.title === undefined ? artifact.title : checkedTitle(input.title);
   const now = deps.clock.now().toISOString();
   let archivedAt = artifact.archivedAt;
   if (input.archived === true && archivedAt === null) archivedAt = now;
   if (input.archived === false) archivedAt = null;
   const updated: Artifact = {
     ...artifact,
-    title: input.title ?? artifact.title,
+    title,
     description: input.description ?? artifact.description,
     titleEn: input.titleEn ?? artifact.titleEn,
     descriptionEn: input.descriptionEn ?? artifact.descriptionEn,
@@ -381,8 +423,10 @@ export async function updateArtifact(
     updatedAt: now,
     updatedBy: principal.email,
   };
-  await deps.store.putArtifact(updated);
   const fields = TEXT_FIELDS.filter((field) => updated[field] !== artifact[field]);
+  // A request that changes nothing (a second click, the same texts) leaves the record as it is.
+  if (fields.length === 0 && archivedAt === artifact.archivedAt) return artifact;
+  await deps.store.putArtifact(updated);
   if (fields.length > 0) await recordActivity(deps, principal, 'artifact_texts_changed', updated, { fields });
   if ((archivedAt === null) !== (artifact.archivedAt === null)) {
     await recordActivity(deps, principal, archivedAt === null ? 'artifact_activated' : 'artifact_deactivated', updated);
@@ -391,16 +435,16 @@ export async function updateArtifact(
 }
 
 /**
- * Admins hand an artifact to another internal address. The previous owner stays a member with
+ * Admins hand an artifact to another internal address (a SQUER address, S-84). The previous owner stays a member with
  * the highest level ("edit"), so nobody loses access by surprise.
  */
 export async function changeOwner(deps: AdminDeps, principal: Principal, artifactId: string, email: string): Promise<Artifact> {
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'manageMembers');
   if (!isAdmin(principal)) throw new ShareError('forbidden', 'only admins change the owner');
   if (artifact.workspaceId !== null) throw new ShareError('invalid', 'artifacts in a workspace have no owner');
-  const owner = normalizeEmail(email);
-  if (!isValidEmail(owner)) throw new ShareError('invalid', 'invalid e-mail address');
+  const owner = checkedEmail(email);
   if (owner === artifact.ownerEmail) return artifact;
+  requireInternalAddress(deps, owner);
   const now = deps.clock.now().toISOString();
   const previous = { email: artifact.ownerEmail, level: 'edit' as const, addedAt: now, addedBy: principal.email };
   const updated: Artifact = {
@@ -451,8 +495,11 @@ export async function artifactDetails(deps: AdminDeps, principal: Principal, art
 }
 
 /**
- * Shares the artifact with an e-mail address. An existing active grant for the same address is
- * updated instead of duplicated, so there is at most one active grant per address and artifact.
+ * Shares the artifact with the e-mail address of an external person; SQUER addresses are refused,
+ * colleagues are members (S-85). There is at most one grant per address and artifact that is not
+ * revoked: an active one only gets the new end, an expired one is renewed with it (S-86), so a
+ * second request or a second invitation never adds a second grant. A revoked grant stays revoked;
+ * after it a new grant is created.
  * The external account is created first if it does not exist yet (externals cannot sign up, S-2);
  * if that fails, nothing is shared.
  * Without an expiry (undefined) the default applies (S-76): that of the workspace the artifact lies
@@ -463,20 +510,16 @@ export async function grantAccess(
 ): Promise<Grant> {
   const { artifact, workspace } = await requireAccess(deps.store, principal, artifactId, 'share');
   const now = deps.clock.now();
-  const email = normalizeEmail(input.email);
-  if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
-  const wanted = input.expiresAt === undefined ? defaultExpiresAt(workspace?.defaultExpiry, now) : input.expiresAt;
-  if (!isValidExpiry(wanted, now)) throw new ShareError('invalid', 'expiry must be in the future');
-  const expiresAt = wanted === null ? null : new Date(wanted).toISOString();
-  const existing = (await deps.store.listGrantsByArtifact(artifactId))
-    .find((grant) => grant.email === email && grantStatus(grant, now) === 'active');
+  const email = checkedEmail(input.email);
+  requireExternalAddress(deps, email);
+  const expiresAt = checkedExpiry(input.expiresAt === undefined ? defaultExpiresAt(workspace?.defaultExpiry, now) : input.expiresAt, now);
+  const existing = openGrantFor(await deps.store.listGrantsByArtifact(artifactId), email, now);
   await deps.directory.ensureGuest(email);
   if (existing) {
+    if (existing.expiresAt === expiresAt) return existing;
     const updated: Grant = { ...existing, expiresAt };
     await deps.store.putGrant(updated);
-    if (existing.expiresAt !== expiresAt) {
-      await recordActivity(deps, principal, 'grant_expiry_changed', artifact, { email, from: existing.expiresAt ?? '', to: expiresAt ?? '' });
-    }
+    await recordActivity(deps, principal, 'grant_expiry_changed', artifact, { email, from: existing.expiresAt ?? '', to: expiresAt ?? '' });
     return updated;
   }
   const grant: Grant = {
@@ -501,14 +544,12 @@ export async function changeExpiry(
   const grant = await requireGrant(deps.store, artifactId, grantId);
   const now = deps.clock.now();
   if (grant.revokedAt !== null) throw new ShareError('invalid', 'grant is revoked');
-  if (!isValidExpiry(expiresAt, now)) throw new ShareError('invalid', 'expiry must be in the future');
-  const updated: Grant = { ...grant, expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString() };
+  const updated: Grant = { ...grant, expiresAt: checkedExpiry(expiresAt, now) };
+  if (updated.expiresAt === grant.expiresAt) return grant;
   await deps.store.putGrant(updated);
-  if (updated.expiresAt !== grant.expiresAt) {
-    await recordActivity(deps, principal, 'grant_expiry_changed', artifact, {
-      email: grant.email, from: grant.expiresAt ?? '', to: updated.expiresAt ?? '',
-    });
-  }
+  await recordActivity(deps, principal, 'grant_expiry_changed', artifact, {
+    email: grant.email, from: grant.expiresAt ?? '', to: updated.expiresAt ?? '',
+  });
   return updated;
 }
 

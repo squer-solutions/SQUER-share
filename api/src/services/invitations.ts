@@ -1,10 +1,9 @@
 import { ShareError } from '../domain/errors.js';
 import { defaultExpiresAt } from '../domain/expiry.js';
-import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail } from '../domain/grants.js';
+import { grantStatus, normalizeEmail } from '../domain/grants.js';
 import { invitationText, mailTitle, type MailLanguage } from '../domain/invitationText.js';
 import type { Artifact, Grant, Invitation, Principal, Workspace } from '../domain/types.js';
-import { DEFAULT_INTERNAL_DOMAINS, isInternalAddress } from '../domain/workspaces.js';
-import { grantAccess, recordInvitation, requireAccess, type AdminDeps } from './admin.js';
+import { checkedEmail, checkedExpiry, grantAccess, recordInvitation, requireAccess, requireExternalAddress, type AdminDeps } from './admin.js';
 
 /**
  * Inviting an external person through the connector (S-83), in three steps: prepare (changes
@@ -12,10 +11,7 @@ import { grantAccess, recordInvitation, requireAccess, type AdminDeps } from './
  * builds the text of the mail and never sends it: the person sends it from their own mailbox, with
  * their own mail connector in Claude. The rights are those of the portal (right "share").
  */
-export type InvitationDeps = AdminDeps & {
-  portalOrigin: string;
-  internalDomains?: readonly string[];
-};
+export type InvitationDeps = AdminDeps & { portalOrigin: string };
 
 export interface InvitationInput {
   artifactId: string;
@@ -54,11 +50,9 @@ interface Checked {
 /** The checks of both steps: right "share", an external address, an artifact a recipient can open. */
 async function checked(deps: InvitationDeps, principal: Principal, input: InvitationInput): Promise<Checked> {
   const { artifact, workspace } = await requireAccess(deps.store, principal, input.artifactId, 'share');
-  const email = normalizeEmail(input.email);
-  if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
-  if (isInternalAddress(email, deps.internalDomains ?? DEFAULT_INTERNAL_DOMAINS)) {
-    throw new ShareError('invalid', 'this is a SQUER address: colleagues are added as members, not invited as externals');
-  }
+  const email = checkedEmail(input.email);
+  // The same rule as grantAccess (S-85), asked here already so that step 1 refuses before anything is shown.
+  requireExternalAddress(deps, email);
   if (artifact.deletedAt !== null) throw new ShareError('invalid', 'the artifact is in the trash; restore it first');
   if (artifact.archivedAt !== null) throw new ShareError('invalid', 'the artifact is deactivated: recipients could not open it; activate it first');
   if (artifact.variants.length === 0) throw new ShareError('invalid', 'the artifact has no version yet; upload a file first');
@@ -68,8 +62,7 @@ async function checked(deps: InvitationDeps, principal: Principal, input: Invita
   const wanted = input.expiresAt !== undefined
     ? input.expiresAt
     : existing ? existing.expiresAt : defaultExpiresAt(workspace?.defaultExpiry, now);
-  if (!isValidExpiry(wanted, now)) throw new ShareError('invalid', 'expiry must be in the future');
-  return { artifact, workspace, email, existing, expiresAt: wanted === null ? null : new Date(wanted).toISOString() };
+  return { artifact, workspace, email, existing, expiresAt: checkedExpiry(wanted, now) };
 }
 
 function prepared(deps: InvitationDeps, principal: Principal, input: InvitationInput, data: Checked): PreparedInvitation {

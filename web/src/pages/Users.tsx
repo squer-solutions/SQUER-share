@@ -186,6 +186,8 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
   }
 
   function statusTag(person: UserPerson) {
+    // An internal entry without a SQUER address has no access; the mark next to the address says so.
+    if (person.notInternal) return <span className="muted">{t('none')}</span>;
     if (person.status === 'expiring' && person.expiresSoonAt) {
       return <span className="tag expiring">{t('usersStatusExpiring', { date: formatDate(language, person.expiresSoonAt) })}</span>;
     }
@@ -253,6 +255,7 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
                               {person.email}
                             </button>
                             {person.kind === 'external' && <span className="small muted">{domainOf(person.email)}</span>}
+                            {person.notInternal && <span className="tag expired" title={t('usersNotInternalHint')}>{t('usersNotInternal')}</span>}
                           </span>
                         </span>
                       </td>

@@ -17,9 +17,9 @@ app.http('adminOverviewUsers', {
   route: 'manage/overview/users',
   authLevel: 'anonymous',
   handler: withRole(INTERNAL, async ({ request, principal }) => {
-    const { store, clock } = deps();
+    const { store, clock, internalDomains } = deps();
     const query = request.method === 'POST' ? await readJson(request, usersQuery) : {};
-    return json(200, await usersPage(store, clock, principal, query));
+    return json(200, await usersPage(store, clock, principal, query, internalDomains));
   }),
 });
 

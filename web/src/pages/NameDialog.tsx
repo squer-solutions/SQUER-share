@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { useI18n } from '../i18n/index.js';
+import { useI18n, type TextKey } from '../i18n/index.js';
+import { problemKey } from '../lib/problems.js';
 import { useEscape } from '../lib/useEscape.js';
 
 interface Props {
@@ -17,17 +18,18 @@ export function NameDialog({ title, initial = '', submitLabel, onSubmit, onClose
   const [name, setName] = useState(initial);
   const [busy, setBusy] = useState(false);
   useEscape(onClose, !busy);
-  const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState<TextKey | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setFailed(false);
+    setProblem(null);
     try {
       await onSubmit(name.trim());
       onClose();
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      // A name that exists already or cannot be a name gets its own text (S-87).
+      setProblem(problemKey(error));
       setBusy(false);
     }
   }
@@ -38,7 +40,7 @@ export function NameDialog({ title, initial = '', submitLabel, onSubmit, onClose
         <h2>{title}</h2>
         <label className="field"><span>{t('wsName')}</span>
           <input autoFocus required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
-        {failed && <p className="error">{t('error')}</p>}
+        {problem && <p className="error" role="alert">{t(problem)}</p>}
         <div className="actions end">
           <button type="button" className="btn" onClick={onClose} disabled={busy}>{t('cancel')}</button>
           <button className="btn primary" disabled={busy || !name.trim()}>{submitLabel}</button>

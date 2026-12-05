@@ -23,11 +23,11 @@ function membership(over: Partial<InternalAccess> = {}): InternalAccess {
 }
 
 function external(email: string, status: PersonStatus, grants: ExternalAccess[] = [grant()]): UserPerson {
-  return { kind: 'external', email, artifactCount: 1, sharedBy: [], lastViewAt: null, status, expiresSoonAt: null, grants, memberships: [] };
+  return { kind: 'external', email, artifactCount: 1, sharedBy: [], lastViewAt: null, status, expiresSoonAt: null, notInternal: false, grants, memberships: [] };
 }
 
 function internal(email: string, memberships: InternalAccess[] = [membership()]): UserPerson {
-  return { kind: 'internal', email, artifactCount: 1, sharedBy: [], lastViewAt: null, status: 'active', expiresSoonAt: null, grants: [], memberships };
+  return { kind: 'internal', email, artifactCount: 1, sharedBy: [], lastViewAt: null, status: 'active', expiresSoonAt: null, notInternal: false, grants: [], memberships };
 }
 
 describe('user list: routes', () => {

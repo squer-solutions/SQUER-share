@@ -11,7 +11,7 @@ import { addMember } from '../src/services/members.js';
 import { moveToTrash, purgeExpiredTrash } from '../src/services/trash.js';
 import { openForInternal } from '../src/services/viewer.js';
 import { createWorkspace, setWorkspaceMember } from '../src/services/workspaces.js';
-import { admin, colleague, employee, guest, outsider, setup } from './helpers.js';
+import { admin, colleague, employee, guest, outsider, seedMember, setup } from './helpers.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const wish = { language: 'de', device: 'desktop' } as const;
@@ -199,7 +199,7 @@ describe('rights on the history', () => {
 
   it('never gives a guest the history, also when the address is a member with edit', async () => {
     const { deps, artifact, entryId } = await shared();
-    await addMember(deps, employee, artifact.id, { email: guest.email, level: 'edit' });
+    await seedMember(deps.store, artifact.id, guest.email, 'edit');
     await adminService.grantAccess(deps, employee, artifact.id, { email: guest.email, expiresAt: null });
     await expect(listEarlierFiles(deps, guest, artifact.id)).rejects.toMatchObject({ code: 'not_found' });
     await expect(restoreEarlierFile(deps, guest, artifact.id, entryId)).rejects.toMatchObject({ code: 'not_found' });
