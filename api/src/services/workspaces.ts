@@ -1,8 +1,9 @@
 import { isInternal, workspaceLevel } from '../domain/access.js';
 import { ShareError } from '../domain/errors.js';
+import { isDefaultExpiry } from '../domain/expiry.js';
 import { isValidEmail, normalizeEmail } from '../domain/grants.js';
 import type { ShareStore } from '../domain/ports.js';
-import type { Artifact, ArtifactMember, Folder, MemberLevel, Principal, Workspace } from '../domain/types.js';
+import type { Artifact, ArtifactMember, DefaultExpiry, Folder, MemberLevel, Principal, Workspace } from '../domain/types.js';
 import { hasEditor, mayCreateFolder, mayMoveFolder } from '../domain/workspaces.js';
 import { artifactsWithAccess, inPlace, requireAccess, requireTarget, type AdminDeps, type NewPlace } from './admin.js';
 
@@ -90,6 +91,7 @@ export async function createWorkspace(deps: AdminDeps, principal: Principal, nam
     id: deps.ids.id(),
     name: checkedName(name),
     members: [{ email: principal.email, level: 'edit', addedAt: now, addedBy: principal.email }],
+    defaultExpiry: null,
     createdAt: now,
     createdBy: principal.email,
     updatedAt: now,
@@ -111,6 +113,19 @@ export async function renameWorkspace(deps: AdminDeps, principal: Principal, id:
 }
 
 /**
+ * Sets the default expiry of new external grants for artifacts in this workspace (S-76): days,
+ * "unlimited" or null for the standard. Members with "edit" and admins. Existing grants keep
+ * their expiry; the default only preselects, a single grant may still get any other expiry.
+ */
+export async function setWorkspaceDefaultExpiry(
+  deps: AdminDeps, principal: Principal, id: string, defaultExpiry: DefaultExpiry,
+): Promise<Workspace> {
+  const workspace = await requireWorkspace(deps.store, principal, id, 'edit');
+  if (!isDefaultExpiry(defaultExpiry)) throw new ShareError('invalid', 'default expiry must be 1 to 730 days, unlimited or null');
+  return save(deps, principal, workspace, { defaultExpiry });
+}
+
+/**
  * Deletes a workspace only when no artifact lies in it; artifacts in the trash count, so nothing
  * can lose its place while it is still restorable. Its (then empty) folders go with it.
  */
@@ -128,13 +143,20 @@ function checkedEmail(value: string): string {
   return email;
 }
 
-/** Adds a member or changes the level of one. At least one member with "edit" must remain. */
+/**
+ * Adds a member or changes the level of one. At least one member with "edit" must remain.
+ * mode "add" refuses an address that is a member already, "change" one that is not; the connector
+ * uses them so that a typo never adds somebody by accident. The right is checked first in any mode.
+ */
 export async function setWorkspaceMember(
   deps: AdminDeps, principal: Principal, id: string, input: { email: string; level: MemberLevel },
+  mode: 'set' | 'add' | 'change' = 'set',
 ): Promise<Workspace> {
   const workspace = await requireWorkspace(deps.store, principal, id, 'edit');
   const email = checkedEmail(input.email);
   const existing = workspace.members.find((member) => member.email === email);
+  if (mode === 'add' && existing) throw new ShareError('invalid', 'already a member; change the level instead');
+  if (mode === 'change' && !existing) throw new ShareError('not_found', 'member not found');
   const member: ArtifactMember = {
     email,
     level: input.level,

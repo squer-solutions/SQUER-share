@@ -3,6 +3,7 @@ import { Avatars } from '../components/Avatars.js';
 import { Icon } from '../components/Icon.js';
 import { useI18n } from '../i18n/index.js';
 import { adminApi, ApiError } from '../lib/api.js';
+import { settingChoice, settingChoices, settingFromChoice, STANDARD_CHOICE, STANDARD_GRANT_DAYS } from '../lib/expiry.js';
 import { displayName } from '../lib/places.js';
 import { MEMBER_LEVELS, type MemberLevel, type WorkspaceView } from '../lib/types.js';
 import { useEscape } from '../lib/useEscape.js';
@@ -21,7 +22,8 @@ function toLevel(value: string): MemberLevel {
 /**
  * "Share workspace": its members with one of the three levels. Members with "edit" and admins add,
  * change and remove; everybody else only sees the list. The API refuses to leave the workspace
- * without a member with "edit" (api/src/services/workspaces.ts).
+ * without a member with "edit" (api/src/services/workspaces.ts). Below the members: the default
+ * expiry of new external grants for artifacts in this workspace, changed by the same people.
  */
 export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Props) {
   const { t } = useI18n();
@@ -48,6 +50,11 @@ export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Prop
     event.preventDefault();
     if (await run(() => adminApi.setWorkspaceMember(workspace.id, { email: email.trim().toLowerCase(), level }))) setEmail('');
   }
+
+  const expiryLabel = (value: string) => {
+    if (value === STANDARD_CHOICE) return t('wsDefaultExpiryStandard', { days: STANDARD_GRANT_DAYS });
+    return value === 'unlimited' ? t('grantUnlimited') : t('grantDays', { days: value });
+  };
 
   const title = t(manage ? 'wsShareTitle' : 'wsMembersTitle', { name: workspace.name });
   return (
@@ -92,6 +99,18 @@ export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Prop
           ))}
         </ul>
         {!manage && <p className="small muted">{t('wsReadOnly')}</p>}
+        <div className="stack">
+          <label className="row">
+            <strong>{t('wsDefaultExpiry')}</strong>
+            {manage ? (
+              <select value={settingChoice(workspace.defaultExpiry)}
+                onChange={(e) => void run(() => adminApi.setWorkspaceDefaultExpiry(workspace.id, settingFromChoice(e.target.value)))}>
+                {settingChoices(workspace.defaultExpiry).map((item) => <option key={item} value={item}>{expiryLabel(item)}</option>)}
+              </select>
+            ) : <span>{expiryLabel(settingChoice(workspace.defaultExpiry))}</span>}
+          </label>
+          <p className="small muted">{t('wsDefaultExpiryHint')}</p>
+        </div>
         {problem && <p className="error">{problem}</p>}
         <div className="actions end"><button type="button" className="btn primary" onClick={onClose}>{t('shareDone')}</button></div>
       </div>

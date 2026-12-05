@@ -1,11 +1,12 @@
 import { accessOf, isAdmin, isInternal, memberOf, workspaceLevel, type Access } from '../domain/access.js';
 import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
+import { defaultExpiresAt } from '../domain/expiry.js';
 import { inspectFile } from '../domain/inspect.js';
 import { inspectionOf, worstLevel } from '../domain/inspection.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
 import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js';
-import type { Artifact, ArtifactVariant, FindingLevel, Grant, Invitation, Principal, ViewEvent, Workspace } from '../domain/types.js';
+import type { Artifact, ArtifactVariant, DefaultExpiry, FindingLevel, Grant, Invitation, Principal, ViewEvent, Workspace } from '../domain/types.js';
 import { VARIANT_KEYS, type VariantKey } from '../domain/variants.js';
 import { folderPath } from '../domain/workspaces.js';
 
@@ -39,7 +40,7 @@ export interface GrantView extends Grant {
 
 /** Where an artifact lies, for the breadcrumb: null workspace is the owner's private space. */
 export interface ArtifactPlace {
-  workspace: { id: string; name: string; memberCount: number; memberEmails: string[] } | null;
+  workspace: { id: string; name: string; memberCount: number; memberEmails: string[]; defaultExpiry: DefaultExpiry } | null;
   /** Folders from the top level of the workspace down to the one the artifact lies in. */
   folders: { id: string; name: string }[];
 }
@@ -327,6 +328,8 @@ export async function artifactDetails(deps: AdminDeps, principal: Principal, art
       memberCount: workspace.members.length,
       // Who else belongs to the workspace is shown only to those who belong to it themselves.
       memberEmails: insider ? workspace.members.map((member) => member.email) : [],
+      // Preselects the expiry in the share dialog (S-76).
+      defaultExpiry: workspace.defaultExpiry,
     } : null,
     folders: folderPath(folders, artifact.folderId).map((folder) => ({ id: folder.id, name: folder.name })),
   };
@@ -353,16 +356,19 @@ export async function artifactDetails(deps: AdminDeps, principal: Principal, art
  * updated instead of duplicated, so there is at most one active grant per address and artifact.
  * The external account is created first if it does not exist yet (externals cannot sign up, S-2);
  * if that fails, nothing is shared.
+ * Without an expiry (undefined) the default applies (S-76): that of the workspace the artifact lies
+ * in, otherwise the standard of 30 days. An expiry that is given, also null for unlimited, wins.
  */
 export async function grantAccess(
-  deps: AdminDeps, principal: Principal, artifactId: string, input: { email: string; expiresAt: string | null },
+  deps: AdminDeps, principal: Principal, artifactId: string, input: { email: string; expiresAt?: string | null | undefined },
 ): Promise<Grant> {
-  await requireAccess(deps.store, principal, artifactId, 'share');
+  const { workspace } = await requireAccess(deps.store, principal, artifactId, 'share');
   const now = deps.clock.now();
   const email = normalizeEmail(input.email);
   if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
-  if (!isValidExpiry(input.expiresAt, now)) throw new ShareError('invalid', 'expiry must be in the future');
-  const expiresAt = input.expiresAt === null ? null : new Date(input.expiresAt).toISOString();
+  const wanted = input.expiresAt === undefined ? defaultExpiresAt(workspace?.defaultExpiry, now) : input.expiresAt;
+  if (!isValidExpiry(wanted, now)) throw new ShareError('invalid', 'expiry must be in the future');
+  const expiresAt = wanted === null ? null : new Date(wanted).toISOString();
   const existing = (await deps.store.listGrantsByArtifact(artifactId))
     .find((grant) => grant.email === email && grantStatus(grant, now) === 'active');
   await deps.directory.ensureGuest(email);

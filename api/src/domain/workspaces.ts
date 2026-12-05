@@ -55,3 +55,17 @@ export function mayCreateFolder(folders: readonly Folder[], parentId: string | n
   const depth = folderPath(folders, parentId).length;
   return depth > 0 && depth < MAX_FOLDER_DEPTH;
 }
+
+/** Used when the Function App sets no INTERNAL_DOMAINS; the same standard as the sign-in page (S-60). */
+export const DEFAULT_INTERNAL_DOMAINS: readonly string[] = ['squer.io'];
+
+/**
+ * Whether a normalized address belongs to one of the internal mail domains: the exact domain only,
+ * no subdomain. This is input hygiene for new workspace members in the connector (S-78), not a
+ * right: rights come only from the sign-in through the SQUER tenant (domain/access.ts).
+ */
+export function isInternalAddress(email: string, domains: readonly string[]): boolean {
+  const at = email.lastIndexOf('@');
+  if (at < 1) return false;
+  return domains.includes(email.slice(at + 1));
+}

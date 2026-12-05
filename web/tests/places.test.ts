@@ -120,7 +120,7 @@ describe('people and files', () => {
 
 describe('who may move an artifact', () => {
   const workspace = (id: string, level: WorkspaceView['level']): WorkspaceView =>
-    ({ id, name: id, members: [], createdAt: '', createdBy: '', level, folders: [], artifacts: 0 });
+    ({ id, name: id, members: [], defaultExpiry: null, createdAt: '', createdBy: '', level, folders: [], artifacts: 0 });
 
   it('needs edit on the artifact and edit in the workspace it lies in', () => {
     const spaces = [workspace('w1', 'edit'), workspace('w2', 'share')];

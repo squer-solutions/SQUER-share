@@ -429,6 +429,10 @@ export const share = {
   usersViaWorkspace: 'über Workspace {name}',
   usersManageInWorkspace: 'im Workspace verwalten',
   usersOnlyWorkspace: 'nur mit Recht im Workspace / Admin',
+  wsDefaultExpiry: 'Standard-Ablauf für externe Freigaben',
+  wsDefaultExpiryHint: 'Vorauswahl beim Teilen eines Artefakts aus diesem Workspace mit Externen. Für eine einzelne Freigabe lässt sich weiter jede andere Dauer wählen; bestehende Freigaben ändern sich nicht. Ändern dürfen Mitglieder mit „Bearbeiten“ und Admins.',
+  wsDefaultExpiryStandard: 'nicht festgelegt ({days} Tage)',
+  inviteWorkspaceDefault: 'Vorgabe des Workspace „{name}“: {period}. Für diese Freigabe können Sie eine andere Dauer wählen.',
 } as const;
 
 export type ShareTexts = { [K in keyof typeof share]: string};

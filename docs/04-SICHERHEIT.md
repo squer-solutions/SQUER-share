@@ -35,6 +35,7 @@ Die drei Stufen bauen aufeinander auf ([S-26](03-ENTSCHEIDUNGEN.md)): jede enth�
 | Artefakte hinein-, heraus- und im Workspace verschieben (zusätzlich „Bearbeiten“ am Artefakt und im anderen Workspace) | ja | ja | nein | nein | nein | nie |
 | Ordner anlegen, umbenennen, verschieben, leer löschen | ja | ja | nein | nein | nein | nie |
 | Mitglieder des Workspace verwalten, umbenennen, leeren Workspace löschen | ja | ja | nein | nein | nein | nie |
+| Standard-Ablauf für externe Freigaben festlegen ([S-76](03-ENTSCHEIDUNGEN.md)) | ja | ja | nein | nein | nein | nie |
 | Besitz eines Artefakts übertragen | nein (im Workspace nicht möglich) | nein | nein | nein | nein | nie |
 
 Mindestens ein Mitglied mit „Bearbeiten“ bleibt in jedem Workspace. Externe (`guest`) bekommen über einen Workspace nie ein Recht, auch wenn ihre Adresse dort als Mitglied stünde: `workspaceLevel` und `accessOf` geben nur Personen etwas, die sich über den SQUER-Mandanten angemeldet haben; ein Eintrag wirkt also nur für ein SQUER-Konto mit genau dieser Adresse. Externe Freigaben eines Artefakts bleiben beim Verschieben unverändert; sie hängen am Artefakt, nicht am Ort. `accessOf` berücksichtigt einen Workspace nur, wenn der aufrufende Service ihn geladen und mitgegeben hat; ohne ihn zählen nur Admin-Rolle und einzelne Mitgliedschaft. Die Übersichten „Externe“ und „Interne“ (`overview.ts`) geben ihn noch nicht mit und zeigen Mitarbeitenden deshalb Artefakte aus Workspaces nur, wenn sie dort auch einzeln Mitglied sind (zu wenig, nie zu viel).
@@ -96,6 +97,8 @@ Die API hat kein Mailrecht. Eingeladen wird aus dem Browser der angemeldeten Per
 - Ruft ein Browser auf, muss sein Origin in `MCP_ALLOWED_ORIGINS` stehen (Schutz vor DNS-Rebinding und fremden Seiten).
 - Die Werkzeuge prüfen über `accessOf` dieselben Rechte wie die Verwaltung und haben keine zum Einladen; neue Freigaben entstehen nur mit der Einladung in der Verwaltung. Jede Änderung trägt die Adresse der Person; jeder Werkzeugaufruf steht im Log der Function App.
 - Inhalte, die Claude hochlädt, laufen wie jedes Artefakt in der Sandbox des Content-Hosts.
+- Workspaces verwalten ([S-77](03-ENTSCHEIDUNGEN.md)): Die Werkzeuge für Workspaces, Ordner, Mitglieder und Verschieben rufen dieselben Funktionen auf wie die Verwaltung (`api/src/services/workspaces.ts`) und prüfen damit dieselben Rechte (`workspaceLevel`, `accessOf`): ohne Mitgliedschaft „nicht gefunden“, ohne „Bearbeiten“ „forbidden“; Externe bekommen nie etwas. Kein Werkzeug lädt Externe ein, legt eine Freigabe an oder sendet Mail (`api/tests/workspaceTools.test.ts` prüft die Liste der Werkzeuge darauf). Als Mitglied nimmt der Connector nur Adressen der internen Domains an ([S-78](03-ENTSCHEIDUNGEN.md)); das verhindert Fehleingaben, das Recht entsteht weiter nur aus der Anmeldung über den SQUER-Mandanten. Entfernen eines Mitglieds und Löschen eines Ordners sind als destruktiv markiert; davor und vor dem Verschieben fragt Claude nach. Verschieben ändert, wer ein Artefakt intern sieht (die Mitglieder des Ziels); externe Freigaben bleiben unverändert.
+- Der Standard-Ablauf eines Workspace ([S-76](03-ENTSCHEIDUNGEN.md)) ist eine Vorauswahl, kein Schutz: Wer teilen darf, kann für die einzelne Freigabe weiter jede Dauer wählen, auch unbefristet.
 
 ## 4. Datenschutz
 

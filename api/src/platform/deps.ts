@@ -15,6 +15,7 @@ export interface Deps {
   ids: Ids;
   contentBaseUrl: string;
   portalOrigin: string;
+  internalDomains: readonly string[];
 }
 
 const systemClock: Clock = { now: () => new Date() };
@@ -45,6 +46,7 @@ export function deps(): Deps {
   const store = config.store === 'memory' ? new MemoryStore() : new AzureStore(config.storageAccountName);
   cached = {
     config, store, directory: guestDirectory(config), clock: systemClock, ids: systemIds, contentBaseUrl: config.contentBaseUrl, portalOrigin: config.portalOrigin,
+    internalDomains: config.internalDomains,
   };
   return cached;
 }

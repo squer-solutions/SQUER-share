@@ -64,6 +64,7 @@ Alle Einstellungen setzt `infra/main.bicep`. Keine davon ist ein Secret.
 | `GUEST_DIRECTORY_CLIENT_ID` | Client-ID der App-Registrierung „SQUER Share Gastkonten“; leer heißt: kein Konto kann angelegt werden, also wird nichts freigegeben |
 | `MCP_SCOPE` | optional, Standard `Share.Manage` |
 | `MCP_ALLOWED_ORIGINS` | optional, Standard `https://claude.ai,https://claude.com`; Browser-Origins, die den Connector aufrufen dürfen |
+| `INTERNAL_DOMAINS` | optional, in `infra/main.bicep` nicht gesetzt, Standard `squer.io`; kommagetrennte Mail-Domains der SQUER-Konten. Der Connector fügt nur Adressen dieser Domains als Mitglied eines Workspace hinzu ([S-78](03-ENTSCHEIDUNGEN.md)). Gibt kein Recht |
 
 Die Static Web App erhält `AAD_CLIENT_ID`, `AAD_CLIENT_SECRET`, `EXTERNALID_CLIENT_ID` und `EXTERNALID_CLIENT_SECRET`. Die beiden Secrets sind Key-Vault-Verweise.
 
@@ -117,6 +118,8 @@ Application Insights `appi-share` (Fehler der Functions), Budget `budget-share` 
 6. Freigabe widerrufen. Das geöffnete Artefakt lädt nach einem Neuladen nicht mehr.
 7. `scripts/check-direct-access.sh <function-host>` meldet keinen Fehler (auch: `/api/mcp` ohne Token antwortet 401).
 9. Connector: In Claude den Connector hinzufügen (§7), mit einem SQUER-Konto anmelden, `list_workspaces` und `list_artifacts` aufrufen, ein Artefakt anlegen (auch mit `workspaceId` in einem Workspace), eine Fassung hochladen, `preview_link` öffnen. Ein Konto ohne `Share.Admin` sieht nur Eigenes und mit ihm Geteiltes; mit der Rolle alles.
+9a. Connector, Workspaces ([S-77](03-ENTSCHEIDUNGEN.md), [S-78](03-ENTSCHEIDUNGEN.md)): In Claude einen Workspace anlegen, umbenennen, einen Ordner anlegen und umbenennen, eine Kollegin mit „Lesen“ hinzufügen, ihre Stufe ändern, ein Artefakt in den Ordner und zurück in die eigene Ablage verschieben, den leeren Ordner löschen, die Kollegin entfernen. Claude fragt vor dem Verschieben, dem Löschen des Ordners und dem Entfernen nach. Eine externe Adresse als Mitglied wird abgelehnt; ein Konto, das nicht Mitglied ist, bekommt „nicht gefunden“, ein Mitglied mit „Lesen“ „forbidden“. Es geht keine Mail hinaus.
+9b. Standard-Ablauf ([S-76](03-ENTSCHEIDUNGEN.md)): Im Dialog „Workspace teilen“ den Standard-Ablauf auf 7 Tage stellen. Der Teilen-Dialog eines Artefakts in diesem Workspace startet unter „Extern“ mit 7 Tagen und nennt die Vorgabe; eine andere Dauer lässt sich wählen. Eine zuvor angelegte Freigabe behält ihren Ablauf. Ein Mitglied mit „Lesen“ sieht die Einstellung, kann sie aber nicht ändern.
 8. PDF und Bild lassen sich ansehen.
 
 ## 7. Claude: Skill und Connector
