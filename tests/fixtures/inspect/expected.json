@@ -1,0 +1,31 @@
+{
+  "about": "Shared cases for the check of HTML files. Read by api/tests/inspectFixtures.test.ts (inspectFile) and by scripts/test_check_export.py (check_export.py); both must report exactly these codes for each case. apiOnly lists the codes that only the API reports.",
+  "apiOnly": ["no_findings", "html_redirect"],
+  "cases": [
+    { "file": "clean.html", "variant": "de-desktop", "codes": ["no_findings"] },
+    { "file": "clean.html", "variant": "de-mobile", "codes": ["no_findings"] },
+    {
+      "file": "sandbox.html", "variant": "de-desktop",
+      "codes": ["html_host_not_allowed", "html_relative_ref", "html_foreign_iframe", "html_network_call", "html_sandbox_storage", "html_claude_api"]
+    },
+    {
+      "file": "bare.html", "variant": "de-mobile",
+      "codes": ["html_no_doctype", "html_no_lang", "html_no_charset", "html_no_viewport", "html_no_title"]
+    },
+    { "file": "wrong-language.html", "variant": "en-desktop", "codes": ["html_lang_mismatch"] },
+    { "file": "wrong-language.html", "variant": "de-desktop", "codes": ["no_findings"] },
+    {
+      "file": "notes-mobile.html", "variant": "en-mobile",
+      "codes": ["html_unversioned_url", "html_fixed_width", "html_form_action", "html_external_images"]
+    },
+    {
+      "file": "notes-mobile.html", "variant": "en-desktop",
+      "codes": ["html_unversioned_url", "html_form_action", "html_external_images"]
+    },
+    {
+      "file": "network.html", "variant": "en-desktop",
+      "codes": ["html_host_not_allowed", "html_network_call", "html_sandbox_storage", "html_claude_api"]
+    },
+    { "file": "redirect.html", "variant": "de-desktop", "codes": ["html_redirect"] }
+  ]
+}

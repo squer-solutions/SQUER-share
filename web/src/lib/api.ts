@@ -1,6 +1,6 @@
 import type {
-  Artifact, ArtifactDetails, ArtifactSummary, Device, ExternalPerson, Grant, GuestArtifact, InternalPerson, Language, ListFilter, Me,
-  MemberLevel, OpenedArtifact, TrashItem, VariantKey,
+  Artifact, ArtifactDetails, ArtifactSummary, BulkResult, Device, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
+  MemberLevel, OpenedArtifact, Sidebar, TrashItem, UserPerson, VariantKey, Workspace,
 } from './types.js';
 
 export class ApiError extends Error {
@@ -54,10 +54,37 @@ export interface MemberInput {
   level: MemberLevel;
 }
 
+/** Target of a new or moved artifact: workspaceId null is the own private space. */
+export interface PlaceInput {
+  workspaceId: string | null;
+  folderId: string | null;
+}
+
+const workspaceBase = (id: string) => `/api/manage/workspaces/${encodeURIComponent(id)}`;
+
 export const adminApi = {
   list: (filter: ListFilter = 'all') =>
     call<{ items: ArtifactSummary[] }>('GET', `/api/manage/artifacts?filter=${filter}`).then((data) => data.items),
-  create: (texts: ArtifactTexts) => call<Artifact>('POST', '/api/manage/artifacts', texts),
+  /** One level of a workspace: its top level or one folder. */
+  listIn: (workspaceId: string, folderId: string | null) =>
+    call<{ items: ArtifactSummary[] }>('GET',
+      `/api/manage/artifacts?workspace=${encodeURIComponent(workspaceId)}${folderId ? `&folder=${encodeURIComponent(folderId)}` : ''}`,
+    ).then((data) => data.items),
+  create: (texts: ArtifactTexts, place?: PlaceInput) => call<Artifact>('POST', '/api/manage/artifacts', { ...texts, ...place }),
+  move: (id: string, place: PlaceInput) => call<Artifact>('PUT', `${base(id)}/place`, place),
+  sidebar: () => call<Sidebar>('GET', '/api/manage/workspaces'),
+  createWorkspace: (name: string) => call<Workspace>('POST', '/api/manage/workspaces', { name }),
+  renameWorkspace: (id: string, name: string) => call<Workspace>('PATCH', workspaceBase(id), { name }),
+  deleteWorkspace: (id: string) => call<unknown>('DELETE', workspaceBase(id)),
+  setWorkspaceMember: (id: string, member: MemberInput) => call<Workspace>('PUT', `${workspaceBase(id)}/members`, member),
+  removeWorkspaceMember: (id: string, email: string) =>
+    call<Workspace>('DELETE', `${workspaceBase(id)}/members?email=${encodeURIComponent(email)}`),
+  createFolder: (workspaceId: string, name: string, parentId: string | null) =>
+    call<Folder>('POST', `${workspaceBase(workspaceId)}/folders`, { name, parentId }),
+  updateFolder: (workspaceId: string, folderId: string, changes: { name?: string; parentId?: string | null }) =>
+    call<Folder>('PATCH', `${workspaceBase(workspaceId)}/folders/${encodeURIComponent(folderId)}`, changes),
+  deleteFolder: (workspaceId: string, folderId: string) =>
+    call<unknown>('DELETE', `${workspaceBase(workspaceId)}/folders/${encodeURIComponent(folderId)}`),
   details: (id: string) => call<ArtifactDetails>('GET', base(id)),
   update: (id: string, input: Partial<ArtifactTexts> & { archived?: boolean }) => call<Artifact>('PATCH', base(id), input),
   upload: (id: string, variant: VariantKey, file: File) =>
@@ -80,6 +107,13 @@ export const adminApi = {
   moveToTrash: (id: string) => call<Artifact>('POST', `${base(id)}/trash`),
   restore: (id: string) => call<Artifact>('DELETE', `${base(id)}/trash`),
   trash: () => call<{ items: TrashItem[] }>('GET', '/api/manage/trash').then((data) => data.items),
-  externals: () => call<{ items: ExternalPerson[] }>('GET', '/api/manage/overview/externals').then((data) => data.items),
-  internals: () => call<{ items: InternalPerson[] }>('GET', '/api/manage/overview/internals').then((data) => data.items),
+  users: () => call<{ items: UserPerson[] }>('GET', '/api/manage/overview/users').then((data) => data.items),
+};
+
+/** Actions on all artifacts of one person; the API changes only what the signed-in person may change. */
+export const peopleApi = {
+  revokeAll: (email: string) => call<BulkResult>('POST', '/api/manage/people/revoke', { email }),
+  changeExpiry: (email: string, expiresAt: string | null) => call<BulkResult>('POST', '/api/manage/people/expiry', { email, expiresAt }),
+  extend: (email: string, days: 30 | 90) => call<BulkResult>('POST', '/api/manage/people/extend', { email, days }),
+  removeMember: (email: string) => call<BulkResult>('POST', '/api/manage/people/remove-member', { email }),
 };

@@ -2,6 +2,7 @@ import { useI18n, formatDateTime } from '../i18n/index.js';
 import type { Artifact, VariantKey } from '../lib/types.js';
 import { deviceOf, formatSize, languageOf, VARIANT_KEYS } from '../lib/variants.js';
 import { ACCEPT } from './AdminList.js';
+import { InspectionReport } from './InspectionReport.js';
 
 interface Props {
   artifact: Artifact;
@@ -10,10 +11,12 @@ interface Props {
   onRemove(key: VariantKey): void;
   /** Without the right to edit only the preview is offered. */
   canEdit: boolean;
+  /** Versions uploaded just now: their report is shown opened. */
+  fresh: readonly VariantKey[];
 }
 
 /** The four versions of an artifact: German and English, each for desktop and phone. */
-export function VariantSlots({ artifact, onUpload, onPreview, onRemove, canEdit }: Props) {
+export function VariantSlots({ artifact, onUpload, onPreview, onRemove, canEdit, fresh }: Props) {
   const { t, language } = useI18n();
   return (
     <div className="variants">
@@ -29,6 +32,7 @@ export function VariantSlots({ artifact, onUpload, onPreview, onRemove, canEdit 
                 <span className="small muted">
                   {t('detailUploaded', { size: formatSize(variant.sizeBytes), date: formatDateTime(language, variant.uploadedAt), by: variant.uploadedBy })}
                 </span>
+                <InspectionReport key={variant.uploadedAt} inspection={variant.inspection} open={fresh.includes(key)} />
               </>
             ) : <span className="small muted">{t('detailEmptySlot')}</span>}
             <div className="actions">

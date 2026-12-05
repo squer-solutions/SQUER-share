@@ -1,5 +1,7 @@
 """Tests of skill/squer-share-export/scripts/check_export.py. Run: python3 -I scripts/test_check_export.py"""
 import importlib.util
+import json
+import re
 import sys
 import tempfile
 import unittest
@@ -57,6 +59,39 @@ class CheckExport(unittest.TestCase):
         self.assertIn("ohne exakte Version", text)
         self.assertIn("960", text)
         self.assertIn("de-desktop, en-desktop, en-mobile", text)
+
+    def test_empty_title_is_an_error(self):
+        report = self.run_on({"pitch.de-desktop.html": page("de").replace("<title>Pitch</title>", "<title> </title>")})
+        self.assertIn(("pitch.de-desktop.html", "html_no_title"), report.codes)
+
+    def test_every_message_carries_a_code(self):
+        report = self.run_on({"Pitch final.html": page("de"), "pitch.de-mobile.html": "<html><body>x</body></html>"})
+        self.assertEqual(len(report.codes), len(report.errors) + len(report.notes))
+        self.assertIn(("Pitch final.html", "export_name"), report.codes)
+
+
+class SharedWithThePortal(unittest.TestCase):
+    """The portal inspects every upload with the same rules (api/src/domain/inspectHtml.ts)."""
+
+    def test_shared_cases_give_the_expected_codes(self):
+        folder = ROOT / "tests/fixtures/inspect"
+        expected = json.loads((folder / "expected.json").read_text(encoding="utf-8"))
+        api_only = set(expected["apiOnly"])
+        self.assertGreater(len(expected["cases"]), 5)
+        for case in expected["cases"]:
+            lang, device = case["variant"].split("-")
+            report = check_export.Report()
+            text = (folder / case["file"]).read_text(encoding="utf-8")
+            check_export.check_html(case["file"], lang, device, text, report)
+            with self.subTest(file=case["file"], variant=case["variant"]):
+                self.assertEqual({code for _, code in report.codes}, set(case["codes"]) - api_only)
+
+    def test_allowed_hosts_are_those_of_the_content_host(self):
+        source = (ROOT / "api/src/domain/content.ts").read_text(encoding="utf-8")
+        block = re.search(r"export const ARTIFACT_CDNS = \[(.*?)\];", source, re.S)
+        assert block
+        hosts = set(re.findall(r"'https://([^']+)'", block.group(1)))
+        self.assertEqual(hosts, check_export.ALLOWED_HOSTS)
 
 
 if __name__ == "__main__":

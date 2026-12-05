@@ -10,12 +10,27 @@ export const rolesRequest = z.object({
   claims: z.array(claim).max(500).optional(),
 });
 
+/** Where an artifact lies: no workspace is the person's private space; folders exist only in workspaces. */
+export const place = z.object({
+  workspaceId: z.uuid().nullable().optional(),
+  folderId: z.uuid().nullable().optional(),
+});
+
 export const createArtifact = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).default(''),
   titleEn: z.string().trim().max(200).default(''),
   descriptionEn: z.string().trim().max(2000).default(''),
+  ...place.shape,
 });
+
+const name = z.string().trim().min(1).max(80);
+
+export const workspaceName = z.object({ name });
+
+export const createFolder = z.object({ name, parentId: z.uuid().nullable().optional() });
+
+export const updateFolder = z.object({ name: name.optional(), parentId: z.uuid().nullable().optional() });
 
 export const updateArtifact = z.object({
   title: z.string().trim().min(1).max(200).optional(),
@@ -50,3 +65,9 @@ export const member = z.object({
 });
 
 export const changeOwner = z.object({ email: z.string().trim().min(3).max(254) });
+
+/** Actions of the page "Benutzer" on all artifacts of one person; the address travels in the body, never in the URL. */
+const personEmail = z.string().trim().min(3).max(254);
+export const personRef = z.object({ email: personEmail });
+export const personExpiry = z.object({ email: personEmail, expiresAt: isoDate.nullable() });
+export const personExtend = z.object({ email: personEmail, days: z.union([z.literal(30), z.literal(90)]) });

@@ -54,6 +54,17 @@ export function draftMemberMail(input: { language: Language; title: string; link
   };
 }
 
+/** The same note for several artifacts at once: a line with title and link for each. A single one reads like draftMemberMail. */
+export function draftMemberMailMany(input: { language: Language; items: { title: string; link: string }[]; rights: string; sender: string }) {
+  const [first] = input.items;
+  if (input.items.length === 1 && first) return draftMemberMail({ ...input, title: first.title, link: first.link });
+  const items = input.items.map((item) => `– ${item.title}:\n  ${item.link}`).join('\n');
+  return {
+    subject: translate(input.language, 'memberMailManySubjectTemplate', { count: input.items.length }),
+    body: translate(input.language, 'memberMailManyBodyTemplate', { items, rights: input.rights, sender: input.sender }),
+  };
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }

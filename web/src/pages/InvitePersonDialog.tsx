@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { formatDate, useI18n, type Language } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
+import { useEscape } from '../lib/useEscape.js';
 import { bodyToHtml, draftMultiInvitation, expiryFrom } from '../lib/invitation.js';
 import { mailConfigured, sendFromOwnMailbox, WrongAccountError } from '../lib/mail.js';
 import { portalUrl } from '../lib/portal.js';
@@ -14,6 +15,8 @@ interface Props {
   /** Artifacts this person can already see; not offered again. */
   excluded?: readonly string[];
   senderEmail: string;
+  /** Shown above the first step, e.g. the switch between external and internal in the user list. */
+  header?: ReactNode;
   onDone(message: string, ok: boolean): void;
   onCancel(): void;
 }
@@ -23,7 +26,7 @@ interface Props {
  * only artifacts the sender may share and that have a file. Step 1 chooses, step 2 shows the exact
  * text; only "send" shares (one grant per artifact), sends and records each invitation.
  */
-export function InvitePersonDialog({ email: fixedEmail, excluded = [], senderEmail, onDone, onCancel }: Props) {
+export function InvitePersonDialog({ email: fixedEmail, excluded = [], senderEmail, header, onDone, onCancel }: Props) {
   const { t, language: uiLanguage } = useI18n();
   const [artifacts, setArtifacts] = useState<ArtifactSummary[] | null>(null);
   const [email, setEmail] = useState(fixedEmail ?? '');
@@ -35,6 +38,7 @@ export function InvitePersonDialog({ email: fixedEmail, excluded = [], senderEma
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
+  useEscape(onCancel, !busy);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -109,6 +113,7 @@ export function InvitePersonDialog({ email: fixedEmail, excluded = [], senderEma
         <span className="eyebrow">{t('extInvite')}</span>
         {step === 'choose' ? (
           <form className="stack" onSubmit={showText}>
+            {header}
             <h2>{fixedEmail ? t('extShareMoreTitle', { email: fixedEmail }) : t('extInvite')}</h2>
             <p className="hint small">{t('inviteHint')}</p>
             {!fixedEmail && (

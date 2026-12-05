@@ -6,20 +6,24 @@ import { ShareError } from '../../api/src/domain/errors.js';
 import * as admin from '../../api/src/services/admin.js';
 import * as members from '../../api/src/services/members.js';
 import * as trash from '../../api/src/services/trash.js';
+import * as workspaces from '../../api/src/services/workspaces.js';
 import { fileForTicket } from '../../api/src/services/content.js';
 import { listForGuest, openArtifact } from '../../api/src/services/guest.js';
-import { externalOverview, internalOverview } from '../../api/src/services/overview.js';
+import { usersOverview } from '../../api/src/services/overview.js';
+import * as people from '../../api/src/services/people.js';
 import { openForInternal } from '../../api/src/services/viewer.js';
 import { parseVariant } from '../../api/src/domain/variants.js';
 import { MemoryDirectory } from '../../api/src/store/memoryDirectory.js';
 import { MemoryStore } from '../../api/src/store/memoryStore.js';
-import { diagramSvg, diagramSvgEn, offerHtml, pitchHtml } from './samples.js';
+import { diagramSvg, diagramSvgEn, offerHtml, pitchHtml, workshopHtml } from './samples.js';
 
 export type DemoRole = 'anonymous' | 'guest' | 'employee' | 'admin';
 
 export const DEMO_ADMIN: Principal = { id: 'demo-admin', provider: 'aad', email: 'demo.admin@squer.io', roles: ['share_admin', 'employee'] };
 export const DEMO_EMPLOYEE: Principal = { id: 'demo-employee', provider: 'aad', email: 'demo.mitarbeiterin@squer.io', roles: ['employee'] };
 export const DEMO_GUEST: Principal = { id: 'demo-guest', provider: 'externalid', email: 'maria.huber@example.com', roles: ['guest'] };
+/** An external address nothing is shared with: shows the empty list. */
+export const DEMO_GUEST_EMPTY = 'neu.kontakt@example.com';
 const OTHER_ADMIN: Principal = { ...DEMO_ADMIN, id: 'demo-colleague', email: 'demo.kollegin@squer.io', roles: ['employee'] };
 
 const CONTENT_BASE = 'demo-content:';
@@ -34,6 +38,10 @@ const deps = { store, directory: new MemoryDirectory(), clock, ids, contentBaseU
 let role: DemoRole = 'anonymous';
 export function setRole(next: DemoRole): void { role = next; }
 export function getRole(): DemoRole { return role; }
+
+// The external person of the demo; the sign-in page of the demo sets the address that was typed.
+let guestEmail = DEMO_GUEST.email;
+export function setGuestEmail(email: string): void { guestEmail = email; }
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString();
@@ -57,7 +65,9 @@ async function seed(): Promise<void> {
   await admin.revokeGrant(deps, DEMO_ADMIN, pitch.id, g3.id);
   await admin.recordInvitation(deps, DEMO_ADMIN, pitch.id, g1.id);
   await admin.recordInvitation(deps, OTHER_ADMIN, pitch.id, g2.id);
-  await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(14) });
+  // Ends within seven days: shown as "läuft ab am …" in the user list, with "Verlängern" in the menu.
+  await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(5) });
+  await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: 'demo.kollege@squer.io', level: 'share' });
   const seen = [
     [g1, DEMO_GUEST.email, 'de-desktop', 26], [g1, DEMO_GUEST.email, 'de-mobile', 3], [g2, 'thomas.berger@example.com', 'en-desktop', 50],
   ] as const;
@@ -72,21 +82,32 @@ async function seed(): Promise<void> {
   await admin.recordInvitation(deps, OTHER_ADMIN, offer.id, g4.id);
   const expired = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: 'einkauf@example.com', expiresAt: daysFromNow(1) });
   await store.putGrant({ ...expired, expiresAt: new Date(Date.now() - 2 * DAY).toISOString() });
+  const past = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: 'frueher.kunde@example.com', expiresAt: daysFromNow(1) });
+  await store.putGrant({ ...past, expiresAt: new Date(Date.now() - 20 * DAY).toISOString() });
 
   const diagram = await admin.createArtifact(deps, DEMO_ADMIN, {
     title: 'Architekturskizze', description: 'Zielbild als Grafik.', titleEn: 'Architecture sketch', descriptionEn: 'Target picture as a graphic.',
   });
   await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'de-desktop', 'architektur.svg', encode(diagramSvg));
   await admin.uploadFile(deps, DEMO_ADMIN, diagram.id, 'en-desktop', 'architecture.svg', encode(diagramSvgEn));
-  const g5 = await admin.grantAccess(deps, DEMO_ADMIN, diagram.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(7) });
+  const g5 = await admin.grantAccess(deps, DEMO_ADMIN, diagram.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(21) });
   await admin.recordInvitation(deps, DEMO_ADMIN, diagram.id, g5.id);
+  // Opened after the upload: no mark in the list of the external person, only "expires soon".
+  await store.addView({ id: ids.id(), artifactId: diagram.id, grantId: g5.id, variant: 'de-desktop', email: DEMO_GUEST.email, at: new Date().toISOString() });
 
   const old = await admin.createArtifact(deps, DEMO_ADMIN, { title: 'Pitch 2025 (alte Fassung)', description: '' });
   await admin.uploadFile(deps, DEMO_ADMIN, old.id, 'de-desktop', 'pitch-2025.html', encode(offerHtml));
   await admin.grantAccess(deps, DEMO_ADMIN, old.id, { email: DEMO_GUEST.email, expiresAt: null });
-  await admin.updateArtifact(deps, DEMO_ADMIN, old.id, { archived: true });
+  const archived = await admin.updateArtifact(deps, DEMO_ADMIN, old.id, { archived: true });
+  // Uploaded before the inspection report existed: shown as "not inspected".
+  await store.putArtifact({ ...archived, variants: archived.variants.map(({ inspection: _inspection, ...rest }) => rest) });
 
-  await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Workshop-Unterlagen (Entwurf)', description: '' });
+  // One example per verdict of the inspection report: the pitch is clean, the offer has notes
+  // (no viewport), the workshop draft has warnings (blocked script, foreign frame, wrong file type).
+  const workshop = await admin.createArtifact(deps, DEMO_ADMIN, { title: 'Workshop-Unterlagen (Entwurf)', description: 'Noch in Arbeit.' });
+  await admin.uploadFile(deps, DEMO_ADMIN, workshop.id, 'de-desktop', 'workshop.html', encode(workshopHtml));
+  await admin.uploadFile(deps, DEMO_ADMIN, workshop.id, 'en-desktop', 'agenda.pdf', encode(diagramSvgEn));
+  await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Kickoff-Folien (Entwurf)', description: '' });
 
   // Internal sharing and the trash, so the employee view has something to show.
   await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: DEMO_EMPLOYEE.email, level: 'read' });
@@ -98,6 +119,44 @@ async function seed(): Promise<void> {
   await members.addMember(deps, DEMO_EMPLOYEE, own.id, { email: OTHER_ADMIN.email, level: 'share' });
   const gone = await admin.createArtifact(deps, DEMO_EMPLOYEE, { title: 'Alter Entwurf', description: '' });
   await trash.moveToTrash(deps, DEMO_EMPLOYEE, gone.id);
+
+  // Two workspaces with folders: one of the admin with the employee as reader, one of the employee.
+  const client = await workspaces.createWorkspace(deps, DEMO_ADMIN, 'Kunde Alpenbank');
+  await workspaces.setWorkspaceMember(deps, DEMO_ADMIN, client.id, { email: OTHER_ADMIN.email, level: 'edit' });
+  await workspaces.setWorkspaceMember(deps, DEMO_ADMIN, client.id, { email: DEMO_EMPLOYEE.email, level: 'read' });
+  await workspaces.setWorkspaceMember(deps, DEMO_ADMIN, client.id, { email: 'max.senior@squer.io', level: 'share' });
+  const pitchFolder = await workspaces.createFolder(deps, DEMO_ADMIN, client.id, { name: 'Pitch 2026' });
+  const workshops = await workspaces.createFolder(deps, DEMO_ADMIN, client.id, { name: 'Workshops' });
+  await workspaces.createFolder(deps, DEMO_ADMIN, client.id, { name: 'Workshop März', parentId: workshops.id });
+  const phase2 = await admin.createArtifact(deps, DEMO_ADMIN, {
+    title: 'Angebot Phase 2', description: 'Umfang und Zeitplan der zweiten Phase.', workspaceId: client.id, folderId: pitchFolder.id,
+  });
+  await admin.uploadFile(deps, DEMO_ADMIN, phase2.id, 'de-desktop', 'angebot-phase-2.html', encode(offerHtml));
+  const g6 = await admin.grantAccess(deps, DEMO_ADMIN, phase2.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(5) });
+  await admin.recordInvitation(deps, DEMO_ADMIN, phase2.id, g6.id);
+  const kpi = await admin.createArtifact(deps, OTHER_ADMIN, {
+    title: 'KPI-Dashboard Q4', description: '', workspaceId: client.id, folderId: pitchFolder.id,
+  });
+  await admin.uploadFile(deps, OTHER_ADMIN, kpi.id, 'de-desktop', 'kpi.html', encode(pitchHtml('de', false)));
+  await admin.uploadFile(deps, OTHER_ADMIN, kpi.id, 'de-mobile', 'kpi-handy.html', encode(pitchHtml('de', true)));
+  const target = await admin.createArtifact(deps, DEMO_ADMIN, {
+    title: 'Zielbild Plattform', description: '', titleEn: 'Target picture platform', workspaceId: client.id,
+  });
+  await admin.uploadFile(deps, DEMO_ADMIN, target.id, 'de-desktop', 'zielbild.svg', encode(diagramSvg));
+  await admin.uploadFile(deps, DEMO_ADMIN, target.id, 'en-desktop', 'target.svg', encode(diagramSvgEn));
+  const agenda = await admin.createArtifact(deps, OTHER_ADMIN, {
+    title: 'Agenda Workshop', description: '', workspaceId: client.id, folderId: workshops.id,
+  });
+  await admin.uploadFile(deps, OTHER_ADMIN, agenda.id, 'de-desktop', 'agenda.html', encode(offerHtml));
+
+  const templates = await workspaces.createWorkspace(deps, DEMO_EMPLOYEE, 'SQUER Vorlagen');
+  await workspaces.setWorkspaceMember(deps, DEMO_EMPLOYEE, templates.id, { email: DEMO_ADMIN.email, level: 'share' });
+  const decks = await workspaces.createFolder(deps, DEMO_EMPLOYEE, templates.id, { name: 'Präsentationen' });
+  const template = await admin.createArtifact(deps, DEMO_EMPLOYEE, {
+    title: 'Vorlage Angebot', description: '', workspaceId: templates.id, folderId: decks.id,
+  });
+  await admin.uploadFile(deps, DEMO_EMPLOYEE, template.id, 'de-desktop', 'vorlage.html', encode(offerHtml));
+  await admin.createArtifact(deps, DEMO_EMPLOYEE, { title: 'Vorlage Statusbericht (in Arbeit)', description: '', workspaceId: templates.id });
 }
 
 const ready = seed();
@@ -115,7 +174,7 @@ async function resolveContent(url: string): Promise<string> {
 }
 
 function principal(): Principal | null {
-  if (role === 'guest') return DEMO_GUEST;
+  if (role === 'guest') return { ...DEMO_GUEST, id: `demo-guest-${guestEmail}`, email: guestEmail };
   if (role === 'admin') return DEMO_ADMIN;
   if (role === 'employee') return DEMO_EMPLOYEE;
   return null;
@@ -132,6 +191,36 @@ async function readBody(init?: RequestInit): Promise<Record<string, unknown>> {
 }
 
 const str = (value: unknown) => (typeof value === 'string' ? value : '');
+const optionalId = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
+const levelOf = (value: unknown) => (value === 'edit' ? 'edit' as const : value === 'share' ? 'share' as const : 'read' as const);
+
+/** /api/manage/workspaces…: the sidebar, workspaces, their members and folders. */
+async function workspaceRoute(method: string, url: URL, me: Principal, body: Record<string, unknown>): Promise<Response> {
+  const [id, sub, folderId] = url.pathname.replace(/^\/api\/manage\/workspaces\/?/, '').split('/');
+  if (!id) {
+    if (method === 'GET') return respond(200, await workspaces.sidebar(deps, me));
+    return respond(201, await workspaces.createWorkspace(deps, me, str(body.name)));
+  }
+  if (!sub) {
+    if (method === 'DELETE') { await workspaces.deleteWorkspace(deps, me, id); return respond(200, { deleted: true }); }
+    return respond(200, await workspaces.renameWorkspace(deps, me, id, str(body.name)));
+  }
+  if (sub === 'members') {
+    if (method === 'DELETE') return respond(200, await workspaces.removeWorkspaceMember(deps, me, id, url.searchParams.get('email') ?? ''));
+    return respond(200, await workspaces.setWorkspaceMember(deps, me, id, { email: str(body.email), level: levelOf(body.level) }));
+  }
+  if (sub === 'folders' && !folderId) {
+    return respond(201, await workspaces.createFolder(deps, me, id, { name: str(body.name), parentId: optionalId(body.parentId) }));
+  }
+  if (sub === 'folders' && folderId) {
+    if (method === 'DELETE') { await workspaces.deleteFolder(deps, me, id, folderId); return respond(200, { deleted: true }); }
+    return respond(200, await workspaces.updateFolder(deps, me, id, folderId, {
+      name: typeof body.name === 'string' ? body.name : undefined,
+      parentId: 'parentId' in body ? optionalId(body.parentId) : undefined,
+    }));
+  }
+  return respond(404, { error: 'not_found' });
+}
 // Matches the zod defaults of the real API; the demo skips the schema check.
 const expiry = (value: unknown) => (typeof value === 'string' ? value : null);
 
@@ -160,15 +249,23 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   if (path.startsWith('/api/manage/')) {
     if (me.provider !== 'aad' || !(me.roles.includes('share_admin') || me.roles.includes('employee'))) return respond(403, { error: 'forbidden' });
     const body = await readBody(init);
-    if (path === '/api/manage/overview/externals') return respond(200, { items: await externalOverview(store, clock, me) });
-    if (path === '/api/manage/overview/internals') return respond(200, { items: await internalOverview(store, clock, me) });
+    if (path === '/api/manage/overview/users') return respond(200, { items: await usersOverview(store, clock, me) });
+    if (path === '/api/manage/people/revoke') return respond(200, await people.revokeAllGrants(deps, me, str(body.email)));
+    if (path === '/api/manage/people/expiry') return respond(200, await people.changeAllExpiries(deps, me, str(body.email), expiry(body.expiresAt)));
+    if (path === '/api/manage/people/extend') return respond(200, await people.extendExpiring(deps, me, str(body.email), body.days === 90 ? 90 : 30));
+    if (path === '/api/manage/people/remove-member') return respond(200, await people.removeFromAll(deps, me, str(body.email)));
     if (path === '/api/manage/trash') return respond(200, { items: await trash.listTrash(deps, me) });
+    if (path.startsWith('/api/manage/workspaces')) return workspaceRoute(method, url, me, body);
     if (path === '/api/manage/artifacts') {
       const filter = url.searchParams.get('filter');
-      const wanted = filter === 'mine' || filter === 'shared' ? filter : 'all';
+      const workspaceId = url.searchParams.get('workspace');
+      const wanted: admin.ListPlace = workspaceId
+        ? { workspaceId, folderId: optionalId(url.searchParams.get('folder')) }
+        : filter === 'mine' || filter === 'shared' ? filter : 'all';
       if (method === 'GET') return respond(200, { items: await admin.listArtifacts(deps, me, wanted) });
       return respond(201, await admin.createArtifact(deps, me, {
         title: str(body.title), description: str(body.description), titleEn: str(body.titleEn), descriptionEn: str(body.descriptionEn),
+        workspaceId: optionalId(body.workspaceId), folderId: optionalId(body.folderId),
       }));
     }
     const parts = path.replace('/api/manage/artifacts/', '').split('/');
@@ -181,10 +278,12 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       return respond(200, method === 'DELETE' ? await trash.restoreFromTrash(deps, me, id) : await trash.moveToTrash(deps, me, id));
     }
     if (sub === 'owner') return respond(200, await admin.changeOwner(deps, me, id, str(body.email)));
+    if (sub === 'place') {
+      return respond(200, await workspaces.moveArtifact(deps, me, id, { workspaceId: optionalId(body.workspaceId), folderId: optionalId(body.folderId) }));
+    }
     if (sub === 'members') {
       if (method === 'DELETE') return respond(200, await members.removeMember(deps, me, id, url.searchParams.get('email') ?? ''));
-      const level = body.level === 'edit' ? 'edit' as const : body.level === 'share' ? 'share' as const : 'read' as const;
-      const member = { email: str(body.email), level };
+      const member = { email: str(body.email), level: levelOf(body.level) };
       if (method === 'PATCH') return respond(200, await members.changeMember(deps, me, id, member));
       return respond(200, await members.addMember(deps, me, id, member));
     }

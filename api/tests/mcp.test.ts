@@ -72,12 +72,12 @@ describe('MCP protocol', () => {
     expect(init && 'result' in init && init.result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
     const list = await handleRpc(deps, admin, rpc('tools/list')!);
     const names = list && 'result' in list ? (list.result as { tools: { name: string }[] }).tools.map((tool) => tool.name) : [];
-    expect(names).toEqual(['list_artifacts', 'get_artifact', 'create_artifact', 'update_artifact', 'upload_version', 'remove_version', 'change_grant_expiry', 'revoke_grant', 'delete_artifact', 'restore_artifact', 'list_trash', 'preview_link']);
+    expect(names).toEqual(['list_artifacts', 'list_workspaces', 'get_artifact', 'create_artifact', 'update_artifact', 'upload_version', 'remove_version', 'change_grant_expiry', 'revoke_grant', 'delete_artifact', 'restore_artifact', 'list_trash', 'preview_link']);
     expect(await handleRpc(deps, admin, parseRpc({ jsonrpc: '2.0', method: 'notifications/initialized' })!)).toBeUndefined();
     expect(parseRpc([{ jsonrpc: '2.0' }])).toBeUndefined();
   });
 
-  it('creates, uploads, changes and archives through tools', async () => {
+  it('creates, uploads, changes and deactivates through tools', async () => {
     const deps = setup();
     const call = async (name: string, args: Record<string, unknown>) => {
       const answer = await handleRpc(deps, admin, rpc('tools/call', { name, arguments: args })!);
@@ -95,9 +95,9 @@ describe('MCP protocol', () => {
     expect((await call('get_artifact', { artifactId: 'nope' })).isError).toBe(true);
 
     expect((await call('preview_link', { artifactId: id, variant: 'en-mobile' })).data).toEqual({ url: `https://portal.test/admin/a/${id}/vorschau/en-mobile` });
-    await call('update_artifact', { artifactId: id, archived: true });
+    await call('update_artifact', { artifactId: id, deactivated: true });
     expect(await call('list_artifacts', {})).toEqual({ isError: false, data: [] });
-    expect((await call('list_artifacts', { includeArchived: true })).data).toHaveLength(1);
+    expect((await call('list_artifacts', { includeDeactivated: true })).data).toHaveLength(1);
   });
 
   it('changes the expiry of a grant and revokes it', async () => {

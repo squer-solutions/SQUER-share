@@ -1,16 +1,20 @@
 import { odata, TableClient, type TableEntityResult } from '@azure/data-tables';
 import { DefaultAzureCredential, type TokenCredential } from '@azure/identity';
 import { BlobServiceClient, type ContainerClient } from '@azure/storage-blob';
+import { inspectionFromRecord } from '../domain/inspection.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
-import type { Artifact, ArtifactMember, ArtifactVariant, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
+import type { Artifact, ArtifactMember, ArtifactVariant, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from '../domain/types.js';
 import { parseVariant, type VariantKey } from '../domain/variants.js';
 
 /**
  * Azure Table Storage for records and Blob Storage for files, both with the managed identity
  * (no account keys). Small volumes: grants and artifacts each live in one partition.
  * Table Storage cannot store null, so optional values are written as empty strings; the variants
- * of an artifact are one JSON column (at most four entries).
+ * of an artifact are one JSON column (at most four entries, each with its inspection report, whose
+ * size domain/inspection.ts bounds far below the 32 000 characters a column holds). Workspaces and
+ * folders live in the table of the artifacts, each in its own partition, so they need no table of
+ * their own (S-40).
  */
 
 type Entity = Record<string, unknown>;
@@ -23,7 +27,7 @@ const TABLES = {
   tickets: 'tickets',
 } as const;
 
-const PARTITION = { artifacts: 'artifact', grants: 'grant', tickets: 'ticket' } as const;
+const PARTITION = { artifacts: 'artifact', workspaces: 'workspace', folders: 'folder', grants: 'grant', tickets: 'ticket' } as const;
 export const FILES_CONTAINER = 'artifacts';
 
 function text(entity: Entity, key: string): string {
@@ -41,7 +45,7 @@ function toVariant(value: unknown): ArtifactVariant | undefined {
   const item = value as Record<string, unknown>;
   const key = parseVariant(typeof item.key === 'string' ? item.key : '');
   if (!key) return undefined;
-  return {
+  const variant: ArtifactVariant = {
     key,
     fileName: text(item, 'fileName'),
     contentType: text(item, 'contentType'),
@@ -49,6 +53,9 @@ function toVariant(value: unknown): ArtifactVariant | undefined {
     uploadedAt: text(item, 'uploadedAt'),
     uploadedBy: text(item, 'uploadedBy'),
   };
+  // Records written before the check at upload existed carry no report: not inspected.
+  const inspection = inspectionFromRecord(item.inspection);
+  return inspection ? { ...variant, inspection } : variant;
 }
 
 function toVariants(json: string): ArtifactVariant[] {
@@ -71,8 +78,12 @@ function toMembers(json: string): ArtifactMember[] {
   }
 }
 
-/** Records written before owners existed have no ownerEmail; their creator is the owner. */
+/**
+ * Records written before owners existed have no ownerEmail; their creator is the owner. Records
+ * written before workspaces existed have no workspaceId: they lie in the owner's private space.
+ */
 function toArtifact(entity: TableEntityResult<Entity>): Artifact {
+  const workspaceId = optional(entity, 'workspaceId');
   return {
     id: entity.rowKey ?? '',
     title: text(entity, 'title'),
@@ -89,6 +100,31 @@ function toArtifact(entity: TableEntityResult<Entity>): Artifact {
     members: toMembers(text(entity, 'membersJson')),
     deletedAt: optional(entity, 'deletedAt'),
     deletedBy: optional(entity, 'deletedBy'),
+    workspaceId,
+    folderId: workspaceId === null ? null : optional(entity, 'folderId'),
+  };
+}
+
+function toWorkspace(entity: TableEntityResult<Entity>): Workspace {
+  return {
+    id: entity.rowKey ?? '',
+    name: text(entity, 'name'),
+    members: toMembers(text(entity, 'membersJson')),
+    createdAt: text(entity, 'createdAt'),
+    createdBy: text(entity, 'createdBy'),
+    updatedAt: text(entity, 'updatedAt'),
+    updatedBy: text(entity, 'updatedBy'),
+  };
+}
+
+function toFolder(entity: TableEntityResult<Entity>): Folder {
+  return {
+    id: entity.rowKey ?? '',
+    workspaceId: text(entity, 'workspaceId'),
+    parentId: optional(entity, 'parentId'),
+    name: text(entity, 'name'),
+    createdAt: text(entity, 'createdAt'),
+    createdBy: text(entity, 'createdBy'),
   };
 }
 
@@ -180,7 +216,7 @@ export class AzureStore implements ShareStore {
   }
 
   async putArtifact(artifact: Artifact) {
-    const { id, archivedAt, variants, members, deletedAt, deletedBy, ...rest } = artifact;
+    const { id, archivedAt, variants, members, deletedAt, deletedBy, workspaceId, folderId, ...rest } = artifact;
     await this.tables.artifacts.upsertEntity({
       partitionKey: PARTITION.artifacts,
       rowKey: id,
@@ -190,8 +226,58 @@ export class AzureStore implements ShareStore {
       archivedAt: archivedAt ?? '',
       deletedAt: deletedAt ?? '',
       deletedBy: deletedBy ?? '',
+      workspaceId: workspaceId ?? '',
+      folderId: folderId ?? '',
     }, 'Replace');
   }
+
+  private async remove(partition: string, id: string) {
+    try {
+      await this.tables.artifacts.deleteEntity(partition, id);
+    } catch (error) {
+      if (!isNotFound(error)) throw error;
+    }
+  }
+
+  async getWorkspace(id: string) {
+    const entity = await this.get(this.tables.artifacts, PARTITION.workspaces, id);
+    return entity ? toWorkspace(entity) : undefined;
+  }
+
+  async listWorkspaces() {
+    return collect(this.tables.artifacts.listEntities<Entity>({
+      queryOptions: { filter: odata`PartitionKey eq ${PARTITION.workspaces}` },
+    }), toWorkspace);
+  }
+
+  async putWorkspace(workspace: Workspace) {
+    const { id, members, ...rest } = workspace;
+    await this.tables.artifacts.upsertEntity({
+      partitionKey: PARTITION.workspaces, rowKey: id, ...rest, membersJson: JSON.stringify(members),
+    }, 'Replace');
+  }
+
+  async deleteWorkspace(id: string) { await this.remove(PARTITION.workspaces, id); }
+
+  async getFolder(id: string) {
+    const entity = await this.get(this.tables.artifacts, PARTITION.folders, id);
+    return entity ? toFolder(entity) : undefined;
+  }
+
+  async listFolders(workspaceId: string) {
+    return collect(this.tables.artifacts.listEntities<Entity>({
+      queryOptions: { filter: odata`PartitionKey eq ${PARTITION.folders} and workspaceId eq ${workspaceId}` },
+    }), toFolder);
+  }
+
+  async putFolder(folder: Folder) {
+    const { id, parentId, ...rest } = folder;
+    await this.tables.artifacts.upsertEntity({
+      partitionKey: PARTITION.folders, rowKey: id, ...rest, parentId: parentId ?? '',
+    }, 'Replace');
+  }
+
+  async deleteFolder(id: string) { await this.remove(PARTITION.folders, id); }
 
   async getGrant(id: string) {
     const entity = await this.get(this.tables.grants, PARTITION.grants, id);
@@ -331,13 +417,7 @@ export class AzureStore implements ShareStore {
     }
   }
 
-  async deleteArtifact(id: string) {
-    try {
-      await this.tables.artifacts.deleteEntity(PARTITION.artifacts, id);
-    } catch (error) {
-      if (!isNotFound(error)) throw error;
-    }
-  }
+  async deleteArtifact(id: string) { await this.remove(PARTITION.artifacts, id); }
 
   async deleteGrantsByArtifact(artifactId: string) {
     await this.deleteAll(this.tables.grants, odata`PartitionKey eq ${PARTITION.grants} and artifactId eq ${artifactId}`);

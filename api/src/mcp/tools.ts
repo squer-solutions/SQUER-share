@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { createArtifact, updateArtifact, variant } from '../contracts/schemas.js';
 import { ShareError } from '../domain/errors.js';
 import type { Principal } from '../domain/types.js';
+import { uploadReport } from './findingTexts.js';
 import * as admin from '../services/admin.js';
 import * as trash from '../services/trash.js';
+import * as workspaces from '../services/workspaces.js';
 
 /** Smaller than the portal's 25 MB: the file travels base64-encoded inside one JSON-RPC message. */
 export const MCP_MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -95,7 +97,8 @@ function fileBytes(input: z.output<typeof uploadInput>): Uint8Array {
 /**
  * Tools for internal people in Claude. They act with the person's own account and the same
  * services as the administration area, so the same rights apply (domain/access.ts): employees
- * see and change only what they own or what was shared with them, admins everything. Existing
+ * see and change only what they own, what was shared with them or what lies in their workspaces,
+ * admins everything. Existing
  * grants can be changed and revoked here (S-23); new grants come with an invitation, which is
  * sent from the person's mailbox in the administration area (S-16). "Delete" moves to the trash,
  * restorable for 30 days (S-21).
@@ -104,16 +107,27 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'list_artifacts',
     title: 'List artifacts',
-    description: 'Lists the artifacts in SQUER Share the person may see (own ones, ones shared with them; admins all) with versions, owner, rights, active grants and number of views. Artifacts in the trash are not listed.',
+    description: 'Lists the artifacts in SQUER Share the person may see with versions, place (workspaceId, folderId), rights, active grants and number of views. Without workspaceId the filter decides; with workspaceId it lists one level of that workspace (its top level, or the folder folderId). Artifacts in the trash are not listed.',
     input: z.object({
-      includeArchived: z.boolean().default(false),
-      filter: z.enum(['all', 'mine', 'shared']).default('all').describe('mine: owned by the person; shared: shared with the person'),
+      includeDeactivated: z.boolean().default(false).describe('true: also artifacts that are deactivated (offline for recipients)'),
+      filter: z.enum(['all', 'mine', 'shared']).default('all').describe('all: everything visible, also in workspaces; mine: the person\'s private space; shared: shared with the person one by one'),
+      workspaceId: z.uuid().optional().describe('ID of a workspace, from list_workspaces'),
+      folderId: z.uuid().optional().describe('ID of a folder of that workspace, from list_workspaces'),
     }),
     readOnly: true,
     run: async (deps, principal, input) => {
-      const items = await admin.listArtifacts(deps, principal, input.filter);
-      return items.filter((item) => input.includeArchived || item.archivedAt === null);
+      const where = input.workspaceId ? { workspaceId: input.workspaceId, folderId: input.folderId ?? null } : input.filter;
+      const items = await admin.listArtifacts(deps, principal, where);
+      return items.filter((item) => input.includeDeactivated || item.archivedAt === null);
     },
+  }),
+  tool({
+    name: 'list_workspaces',
+    title: 'List workspaces',
+    description: 'Lists the workspaces the person belongs to (admins: all) with their members, the person\'s own level (read: view; share: view and share; edit: everything) and their folders (id, parentId, name). Everything in a workspace belongs to all its members.',
+    input: z.object({}),
+    readOnly: true,
+    run: async (deps, principal) => (await workspaces.sidebar(deps, principal)).workspaces,
   }),
   tool({
     name: 'get_artifact',
@@ -126,7 +140,7 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'create_artifact',
     title: 'Create artifact',
-    description: 'Creates a new artifact with German title and description, optionally English ones. Upload its versions with upload_version afterwards.',
+    description: 'Creates a new artifact with German title and description, optionally English ones. Without workspaceId it goes into the person\'s private space; with workspaceId (and optionally folderId, both from list_workspaces) into that workspace, which needs the level edit there. Upload its versions with upload_version afterwards.',
     input: createArtifact,
     readOnly: false,
     run: (deps, principal, input) => admin.createArtifact(deps, principal, input),
@@ -134,21 +148,25 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'update_artifact',
     title: 'Change artifact',
-    description: 'Changes title or description (German, English). archived=true takes it offline for every recipient at once without deleting it; archived=false puts it online again. To delete, use delete_artifact.',
-    input: updateArtifact.extend({ artifactId }),
+    description: 'Changes title or description (German, English). deactivated=true takes it offline for every recipient at once without deleting it; deactivated=false puts it online again. To delete, use delete_artifact.',
+    input: updateArtifact.omit({ archived: true }).extend({ artifactId, deactivated: z.boolean().optional() }),
     readOnly: false,
     run: (deps, principal, input) => {
-      const { artifactId: id, ...changes } = input;
-      return admin.updateArtifact(deps, principal, id, changes);
+      const { artifactId: id, deactivated, ...changes } = input;
+      return admin.updateArtifact(deps, principal, id, deactivated === undefined ? changes : { ...changes, archived: deactivated });
     },
   }),
   tool({
     name: 'upload_version',
     title: 'Upload version',
-    description: 'Uploads or replaces one version (de-desktop, de-mobile, en-desktop, en-mobile) of an artifact. Recipients see the new file at their next open. Allowed: HTML, PDF, PNG, JPG, SVG, WebP; at most 8 MB here.',
+    description: 'Uploads or replaces one version (de-desktop, de-mobile, en-desktop, en-mobile) of an artifact. Recipients see the new file at their next open. Allowed: HTML, PDF, PNG, JPG, SVG, WebP; at most 8 MB here. The answer carries "report", the inspection of the file (verdict ok, note or warning, with findings): always tell the person its verdict and every finding. The report informs only; the file is stored in any case.',
     input: uploadInput,
     readOnly: false,
-    run: (deps, principal, input) => admin.uploadFile(deps, principal, input.artifactId, input.variant, input.fileName, fileBytes(input)),
+    run: async (deps, principal, input) => {
+      const artifact = await admin.uploadFile(deps, principal, input.artifactId, input.variant, input.fileName, fileBytes(input));
+      const inspection = artifact.variants.find((item) => item.key === input.variant)?.inspection;
+      return { ...artifact, report: inspection ? uploadReport(inspection) : undefined };
+    },
   }),
   tool({
     name: 'remove_version',

@@ -4,8 +4,11 @@ import { adminApi } from '../lib/api.js';
 import { navigate } from '../lib/router.js';
 import type { TrashItem } from '../lib/types.js';
 
-/** Deleted artifacts the person may restore; each is deleted for good 30 days after deletion. */
-export function Trash() {
+/**
+ * Deleted artifacts the person may restore; each is deleted for good 30 days after deletion.
+ * onChanged tells the surrounding page that the counters of the sidebar are stale.
+ */
+export function Trash({ onChanged }: { onChanged?: () => void }) {
   const { t, language } = useI18n();
   const [items, setItems] = useState<TrashItem[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -19,6 +22,7 @@ export function Trash() {
     try {
       await adminApi.restore(id);
       load();
+      onChanged?.();
     } catch {
       setFailed(true);
     }

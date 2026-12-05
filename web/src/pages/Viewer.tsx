@@ -4,6 +4,7 @@ import { adminApi, ApiError, guestApi } from '../lib/api.js';
 import { navigate } from '../lib/router.js';
 import type { Device, Language, OpenedArtifact } from '../lib/types.js';
 import { DEVICES, detectDevice, deviceOf, languageOf, languagesOf, localized, variantKey } from '../lib/variants.js';
+import { AccessDenied } from './AccessDenied.js';
 import { Frame } from './Frame.js';
 
 type Problem = 'denied' | 'noFile' | 'failed';
@@ -15,6 +16,8 @@ interface Props {
   internal: boolean;
   initialLanguage?: Language;
   initialDevice?: Device;
+  /** Address of the signed-in person, shown on the page "no access". */
+  email?: string;
 }
 
 /** The API answers "not found" for unknown, not shared, expired and withdrawn alike; so does this page. */
@@ -33,7 +36,7 @@ function problemOf(error: unknown, internal: boolean): Problem {
  * load it: on mount (also after a reload), and again for every change of language or view. While a
  * new ticket is on its way the old frame is gone; no ticket URL is kept, linked or put into history.
  */
-export function Viewer({ id, internal, initialLanguage, initialDevice }: Props) {
+export function Viewer({ id, internal, initialLanguage, initialDevice, email }: Props) {
   const { t, language: uiLanguage } = useI18n();
   const [language, setLanguage] = useState<Language>(initialLanguage ?? uiLanguage);
   const [device, setDevice] = useState<Device>(initialDevice ?? detectDevice());
@@ -57,18 +60,7 @@ export function Viewer({ id, internal, initialLanguage, initialDevice }: Props) 
   const overview = internal ? '/admin' : '/';
   const backButton = <button className="btn" onClick={() => navigate(overview)}>{t('viewerBack')}</button>;
 
-  if (state.status === 'denied') {
-    return (
-      <main className="narrow">
-        <section className="login">
-          <h1>{t('viewerDeniedTitle')}</h1>
-          <p>{t('viewerDeniedText')}</p>
-          <p>{t('viewerDeniedHint')}</p>
-          <div className="actions">{backButton}</div>
-        </section>
-      </main>
-    );
-  }
+  if (state.status === 'denied') return <AccessDenied id={id} email={email ?? ''} overview={overview} />;
   if (state.status === 'noFile' || state.status === 'failed') {
     return (
       <main className="narrow">

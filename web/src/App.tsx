@@ -3,22 +3,20 @@ import { Logo } from './components/Logo.js';
 import { I18nContext, initialLanguage, translate, type I18n, type Language } from './i18n/index.js';
 import { fetchMe } from './lib/api.js';
 import { navigate, parseRoute, usePath, type Route } from './lib/router.js';
+import { movedPath } from './lib/routes.js';
 import { deviceOf, languageOf } from './lib/variants.js';
 import { isAdmin, isInternal, type Me } from './lib/types.js';
 import { AdminArtifact } from './pages/AdminArtifact.js';
 import { AdminList } from './pages/AdminList.js';
-import { Externals } from './pages/Externals.js';
 import { GuestList } from './pages/GuestList.js';
-import { Internals } from './pages/Internals.js';
 import { Login, NoAccess } from './pages/Login.js';
-import { Trash } from './pages/Trash.js';
+import { Users } from './pages/Users.js';
 import { Viewer } from './pages/Viewer.js';
 
+// The trash has no entry of its own: it is one of the places in the sidebar of the artifact area.
 const ADMIN_NAV = [
-  { path: '/admin', label: 'navArtifacts', pages: ['adminList', 'adminArtifact'] },
-  { path: '/admin/externe', label: 'navExternals', pages: ['externals'] },
-  { path: '/admin/interne', label: 'navInternals', pages: ['internals'] },
-  { path: '/admin/papierkorb', label: 'navTrash', pages: ['trash'] },
+  { path: '/admin', label: 'navArtifacts', pages: ['adminList', 'adminArtifact', 'trash'] },
+  { path: '/admin/benutzer', label: 'navUsers', pages: ['users'] },
 ] as const;
 
 function roleLabel(me: Me): 'roleAdmin' | 'roleEmployee' | 'roleGuest' | undefined {
@@ -49,7 +47,7 @@ function Header({ me, i18n, route }: { me: Me | null; i18n: I18n; route: Route }
             {roleLabel(me) && <span className="who-role">{i18n.t(roleLabel(me) ?? 'roleGuest')}</span>}
           </span>
         )}
-        {me && <a href="/.auth/logout?post_logout_redirect_uri=/">{i18n.t('signOut')}</a>}
+        {me && <a className="sign-out" href="/.auth/logout?post_logout_redirect_uri=/">{i18n.t('signOut')}</a>}
       </div>
     </header>
   );
@@ -69,27 +67,34 @@ function Page({ me, route }: { me: Me; route: Route }) {
 
   // One link and one viewer for everybody (S-30); the API decides by grant or by right.
   if (route.page === 'viewer' && (internal || guest)) {
-    return <Viewer key={route.id} id={route.id} internal={internal} initialLanguage={route.language} />;
+    return <Viewer key={route.id} id={route.id} internal={internal} initialLanguage={route.language} email={me.email} />;
   }
   if (internal) {
     if (route.page === 'adminPreview') {
-      return <Viewer key={`${route.id}/${route.variant}`} id={route.id} internal
+      return <Viewer key={`${route.id}/${route.variant}`} id={route.id} internal email={me.email}
         initialLanguage={languageOf(route.variant)} initialDevice={deviceOf(route.variant)} />;
     }
-    if (route.page === 'adminArtifact') return <AdminArtifact id={route.id} me={me} />;
-    if (route.page === 'externals') return <Externals me={me} />;
-    if (route.page === 'internals') return <Internals />;
-    if (route.page === 'trash') return <Trash />;
-    return <AdminList admin={isAdmin(me)} />;
+    if (route.page === 'adminArtifact') return <AdminArtifact key={route.id} id={route.id} me={me} {...(route.view ? { view: route.view } : {})} />;
+    if (route.page === 'users') return <Users me={me} kind={route.kind} />;
+    // The trash is one of the places of the artifact area; its page is embedded there.
+    if (route.page === 'trash') return <AdminList place={{ kind: 'trash' }} me={me} />;
+    return <AdminList place={route.page === 'adminList' ? route.place : { kind: 'mine' }} me={me} />;
   }
-  if (guest) return <GuestList />;
+  if (guest) return <GuestList email={me.email} />;
   return <NoAccess />;
 }
 
 export function App() {
   const [language, setLanguageState] = useState<Language>(initialLanguage);
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const route = parseRoute(usePath());
+  const path = usePath();
+  const route = parseRoute(path);
+
+  // The former pages "Externe" and "Interne" are filters of the user list now; old links keep working.
+  useEffect(() => {
+    const moved = movedPath(path);
+    if (moved) navigate(moved);
+  }, [path]);
 
   const i18n = useMemo<I18n>(() => ({
     language,
