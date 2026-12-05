@@ -223,6 +223,15 @@ interface ArtifactRef {
   ownerEmail: string;
   /** The signed-in person may share this artifact: change and revoke grants, add members. */
   canShare: boolean;
+  /** Null: in a private space. */
+  place: RefPlace | null;
+}
+
+/** Where an artifact lies: the workspace and the folders from the top level down. */
+export interface RefPlace {
+  workspaceId: string;
+  workspaceName: string;
+  folders: string[];
 }
 
 export interface ExternalAccess extends ArtifactRef {
@@ -241,8 +250,10 @@ export interface InternalAccess extends ArtifactRef {
   role: 'owner' | MemberLevel;
   addedBy: string | null;
   addedAt: string | null;
-  /** The signed-in person may change the level of this member and remove them. */
+  /** The signed-in person may change the level of this member and remove them. Never for access through a workspace. */
   canManage: boolean;
+  /** Set when the access comes from the membership in the artifact's workspace; the role is the level there. */
+  viaWorkspace: { id: string; name: string } | null;
 }
 
 export type UserKind = 'external' | 'internal';

@@ -1,15 +1,25 @@
-import { accessOf, type Access } from '../domain/access.js';
+import { RANK, workspaceLevel, type Access } from '../domain/access.js';
 import { grantStatus, type GrantStatus } from '../domain/grants.js';
 import { expiresSoon, personState, type PersonStatus } from '../domain/people.js';
 import type { Clock, ShareStore } from '../domain/ports.js';
-import type { Artifact, Grant, Invitation, MemberLevel, Principal, ViewEvent } from '../domain/types.js';
+import type { Artifact, Folder, Grant, Invitation, MemberLevel, Principal, ViewEvent, Workspace } from '../domain/types.js';
+import { folderPath } from '../domain/workspaces.js';
+import { artifactsWithAccess } from './admin.js';
 
 /**
  * The page "Benutzer": every person with access to an artifact, externals (grants) and internal
- * people (owner, members) in one list. There is no directory of all customers or colleagues: a
- * person appears only through artifacts the viewer may see (domain/access.ts), and each person
- * carries only those artifacts. Admins see all of them.
+ * people (owner, members, members of the workspace the artifact lies in) in one list. There is no
+ * directory of all customers or colleagues: a person appears only through artifacts the viewer may
+ * see (domain/access.ts, with the workspace of each artifact), and each person carries only those
+ * artifacts. Admins see all of them.
  */
+
+/** Where an artifact lies: the workspace and the folders from the top level down; null in a private space. */
+export interface RefPlace {
+  workspaceId: string;
+  workspaceName: string;
+  folders: string[];
+}
 
 interface ArtifactRef {
   artifactId: string;
@@ -22,6 +32,7 @@ interface ArtifactRef {
   ownerEmail: string;
   /** The viewer may share this artifact: change and revoke its grants, add members. */
   canShare: boolean;
+  place: RefPlace | null;
 }
 
 export interface ExternalAccess extends ArtifactRef {
@@ -42,14 +53,22 @@ export interface InternalAccess extends ArtifactRef {
   /** Who added the member and when; null for the owner. */
   addedBy: string | null;
   addedAt: string | null;
-  /** The viewer may change the level of this member and remove them (owner and admins). */
+  /**
+   * The viewer may change the level of this member and remove them (owner, admins, members of the
+   * workspace with "edit"). Never true for access through a workspace: that is managed in the workspace.
+   */
   canManage: boolean;
+  /**
+   * Set when the access comes from the membership in the workspace the artifact lies in; the role
+   * is the level there. Null for the owner and for a member entry on the artifact itself.
+   */
+  viaWorkspace: { id: string; name: string } | null;
 }
 
 export interface UserPerson {
   kind: 'external' | 'internal';
   email: string;
-  /** Externals: artifacts they can open right now. Internal people: artifacts they own or are a member of. */
+  /** Externals: artifacts they can open right now. Internal people: artifacts they own, are a member of or reach through a workspace. */
   artifactCount: number;
   /** Who shared with this person, without duplicates. */
   sharedBy: string[];
@@ -65,6 +84,11 @@ export interface UserPerson {
 interface Snapshot {
   artifacts: Map<string, Artifact>;
   access: Map<string, Access>;
+  workspaces: Map<string, Workspace>;
+  /** Folders of the workspaces that hold visible artifacts, by workspace. */
+  folders: Map<string, Folder[]>;
+  /** Workspaces whose members the viewer may see: the own ones, for admins all (as in artifactDetails). */
+  insider: Set<string>;
   grants: Grant[];
   views: ViewEvent[];
   invitations: Invitation[];
@@ -73,13 +97,19 @@ interface Snapshot {
 /** Everything the viewer may see; records of other artifacts are left out. */
 async function snapshot(store: ShareStore, viewer: Principal): Promise<Snapshot> {
   const [all, grants, views, invitations] = await Promise.all([
-    store.listArtifacts(), store.listAllGrants(), store.listAllViews(), store.listAllInvitations(),
+    artifactsWithAccess(store, viewer), store.listAllGrants(), store.listAllViews(), store.listAllInvitations(),
   ]);
-  const visible = all.map((item) => [item, accessOf(viewer, item)] as const).filter(([, access]) => access.view);
-  const artifacts = new Map(visible.map(([item]) => [item.id, item]));
+  const visible = all.filter(({ access }) => access.view);
+  const artifacts = new Map(visible.map(({ artifact }) => [artifact.id, artifact]));
+  const workspaces = new Map(visible.flatMap(({ workspace }) => (workspace ? [[workspace.id, workspace] as const] : [])));
+  const folders = new Map<string, Folder[]>();
+  for (const id of workspaces.keys()) folders.set(id, await store.listFolders(id));
   return {
     artifacts,
-    access: new Map(visible.map(([item, access]) => [item.id, access])),
+    access: new Map(visible.map(({ artifact, access }) => [artifact.id, access])),
+    workspaces,
+    folders,
+    insider: new Set([...workspaces.values()].filter((item) => workspaceLevel(viewer, item) !== null).map((item) => item.id)),
     grants: grants.filter((item) => artifacts.has(item.artifactId)),
     views: views.filter((item) => artifacts.has(item.artifactId)),
     invitations: invitations.filter((item) => artifacts.has(item.artifactId)),
@@ -100,7 +130,9 @@ function unique(values: readonly string[]): string[] {
   return [...new Set(values.filter((value) => value !== ''))].sort();
 }
 
-function refOf(artifact: Artifact, access: Access | undefined): ArtifactRef {
+function refOf(data: Snapshot, artifact: Artifact): ArtifactRef {
+  const access = data.access.get(artifact.id);
+  const workspace = artifact.workspaceId === null ? undefined : data.workspaces.get(artifact.workspaceId);
   return {
     artifactId: artifact.id,
     artifactTitle: artifact.title,
@@ -109,6 +141,11 @@ function refOf(artifact: Artifact, access: Access | undefined): ArtifactRef {
     deleted: artifact.deletedAt !== null,
     ownerEmail: artifact.ownerEmail,
     canShare: access?.share === true,
+    place: workspace ? {
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
+      folders: folderPath(data.folders.get(workspace.id) ?? [], artifact.folderId).map((folder) => folder.name),
+    } : null,
   };
 }
 
@@ -121,7 +158,7 @@ function externals(data: Snapshot, now: Date): UserPerson[] {
       const views = data.views.filter((view) => view.grantId === grant.id);
       const invitations = data.invitations.filter((item) => item.grantId === grant.id);
       return [{
-        ...refOf(artifact, data.access.get(artifact.id)),
+        ...refOf(data, artifact),
         grantId: grant.id,
         status: grantStatus(grant, now),
         expiresAt: grant.expiresAt,
@@ -149,20 +186,43 @@ function externals(data: Snapshot, now: Date): UserPerson[] {
   return people;
 }
 
-function internals(data: Snapshot): UserPerson[] {
-  const entries: (InternalAccess & { email: string })[] = [];
-  for (const artifact of data.artifacts.values()) {
-    const access = data.access.get(artifact.id);
-    const ref = refOf(artifact, access);
-    entries.push({ ...ref, email: artifact.ownerEmail, role: 'owner', addedBy: null, addedAt: null, canManage: false });
-    for (const member of artifact.members) {
-      if (member.email === artifact.ownerEmail) continue;
-      entries.push({
+/**
+ * Who has access to one artifact. In a private space: the owner and the members. In a workspace
+ * there is no owner (S-40): the members of the workspace with their level there, and the members
+ * of the artifact itself. Somebody who is both appears once, with the higher level; on a tie the
+ * workspace counts. The members of a workspace are listed only for viewers who belong to it.
+ */
+function peopleOf(data: Snapshot, artifact: Artifact): (InternalAccess & { email: string })[] {
+  const access = data.access.get(artifact.id);
+  const ref = refOf(data, artifact);
+  const canManage = access?.manageMembers === true;
+  const workspace = artifact.workspaceId === null ? undefined : data.workspaces.get(artifact.workspaceId);
+  const entries = new Map<string, InternalAccess & { email: string }>();
+  if (workspace && data.insider.has(workspace.id)) {
+    for (const member of workspace.members) {
+      entries.set(member.email, {
         ...ref, email: member.email, role: member.level, addedBy: member.addedBy, addedAt: member.addedAt,
-        canManage: access?.manageMembers === true,
+        canManage: false, viaWorkspace: { id: workspace.id, name: workspace.name },
       });
     }
   }
+  if (artifact.workspaceId === null) {
+    entries.set(artifact.ownerEmail, {
+      ...ref, email: artifact.ownerEmail, role: 'owner', addedBy: null, addedAt: null, canManage: false, viaWorkspace: null,
+    });
+  }
+  for (const member of artifact.members) {
+    const known = entries.get(member.email);
+    if (known && (known.role === 'owner' || RANK[known.role] >= RANK[member.level])) continue;
+    entries.set(member.email, {
+      ...ref, email: member.email, role: member.level, addedBy: member.addedBy, addedAt: member.addedAt, canManage, viaWorkspace: null,
+    });
+  }
+  return [...entries.values()];
+}
+
+function internals(data: Snapshot): UserPerson[] {
+  const entries = [...data.artifacts.values()].flatMap((artifact) => peopleOf(data, artifact));
   const people: UserPerson[] = [];
   for (const [email, own] of grouped(entries, (entry) => entry.email)) {
     const memberships = own

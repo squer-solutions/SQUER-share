@@ -9,7 +9,7 @@ import {
   changeable, countUsers, domainOf, extendable, filterUsers, initials, mayAdd, removable, revocable, shortName, userKey,
 } from '../src/lib/users.js';
 
-const REF = { artifactId: 'a', artifactTitle: 'Pitch', artifactTitleEn: '', archived: false, deleted: false, ownerEmail: 'ben@squer.io', canShare: true };
+const REF = { artifactId: 'a', artifactTitle: 'Pitch', artifactTitleEn: '', archived: false, deleted: false, ownerEmail: 'ben@squer.io', canShare: true, place: null };
 
 function grant(over: Partial<ExternalAccess> = {}): ExternalAccess {
   return {
@@ -19,7 +19,7 @@ function grant(over: Partial<ExternalAccess> = {}): ExternalAccess {
 }
 
 function membership(over: Partial<InternalAccess> = {}): InternalAccess {
-  return { ...REF, role: 'read', addedBy: 'ben@squer.io', addedAt: '2026-11-01T00:00:00.000Z', canManage: true, ...over };
+  return { ...REF, role: 'read', addedBy: 'ben@squer.io', addedAt: '2026-11-01T00:00:00.000Z', canManage: true, viaWorkspace: null, ...over };
 }
 
 function external(email: string, status: PersonStatus, grants: ExternalAccess[] = [grant()]): UserPerson {
@@ -127,20 +127,43 @@ describe('user list: what the menu may offer', () => {
   });
 
   it('offers artifacts for a colleague like the API allows adding members', () => {
-    const none: Access = { view: true, edit: false, delete: false, share: false, manageMembers: false, owner: false };
+    const none: Access = { view: true, edit: false, delete: false, share: false, manageMembers: false, owner: false, level: 'read' };
     const member = (email: string, level: ArtifactMember['level']): ArtifactMember => ({ email, level, addedAt: '', addedBy: '' });
-    const owned = { ownerEmail: 'eva@squer.io', members: [member('ben@squer.io', 'read')], access: { ...none, share: true, edit: true, manageMembers: true, owner: true } };
+    const owned = { ownerEmail: 'eva@squer.io', workspaceId: null, members: [member('ben@squer.io', 'read')], access: { ...none, share: true, edit: true, manageMembers: true, owner: true, level: 'edit' as const } };
     expect(mayAdd(owned, 'eva@squer.io', 'neu@squer.io', 'edit')).toBe(true);
     expect(mayAdd(owned, 'eva@squer.io', 'ben@squer.io', 'share')).toBe(true);
     expect(mayAdd(owned, 'eva@squer.io', 'eva@squer.io', 'read')).toBe(false);
-    const sharing = { ownerEmail: 'ben@squer.io', members: [member('eva@squer.io', 'share'), member('olaf@squer.io', 'read')], access: { ...none, share: true } };
+    const sharing = { ownerEmail: 'ben@squer.io', workspaceId: null, members: [member('eva@squer.io', 'share'), member('olaf@squer.io', 'read')], access: { ...none, share: true, level: 'share' as const } };
     expect(mayAdd(sharing, 'eva@squer.io', 'neu@squer.io', 'read')).toBe(true);
     expect(mayAdd(sharing, 'eva@squer.io', 'neu@squer.io', 'share')).toBe(true);
     expect(mayAdd(sharing, 'eva@squer.io', 'neu@squer.io', 'edit')).toBe(false);
     expect(mayAdd(sharing, 'eva@squer.io', 'olaf@squer.io', 'read')).toBe(false);
     expect(mayAdd(sharing, 'eva@squer.io', 'ben@squer.io', 'read')).toBe(false);
-    const reading = { ownerEmail: 'ben@squer.io', members: [member('eva@squer.io', 'read')], access: none };
+    const reading = { ownerEmail: 'ben@squer.io', workspaceId: null, members: [member('eva@squer.io', 'read')], access: none };
     expect(mayAdd(reading, 'eva@squer.io', 'neu@squer.io', 'read')).toBe(false);
+  });
+
+  it('takes the own level from the workspace when the artifact lies in one', () => {
+    const none: Access = { view: true, edit: false, delete: false, share: false, manageMembers: false, owner: false, level: 'read' };
+    const member = (email: string, level: ArtifactMember['level']): ArtifactMember => ({ email, level, addedAt: '', addedBy: '' });
+    // eva has "share" in the workspace and no entry on the artifact; ben brought the artifact in.
+    const inSpace = { ownerEmail: 'ben@squer.io', workspaceId: 'w', members: [member('olaf@squer.io', 'read')], access: { ...none, share: true, level: 'share' as const } };
+    expect(mayAdd(inSpace, 'eva@squer.io', 'neu@squer.io', 'share')).toBe(true);
+    expect(mayAdd(inSpace, 'eva@squer.io', 'neu@squer.io', 'edit')).toBe(false);
+    expect(mayAdd(inSpace, 'eva@squer.io', 'olaf@squer.io', 'read')).toBe(false);
+    // In a workspace nobody is owner, so the address in ownerEmail may get an entry.
+    expect(mayAdd(inSpace, 'eva@squer.io', 'ben@squer.io', 'read')).toBe(true);
+    const editor = { ...inSpace, access: { ...none, share: true, edit: true, manageMembers: true, level: 'edit' as const } };
+    expect(mayAdd(editor, 'eva@squer.io', 'olaf@squer.io', 'edit')).toBe(true);
+    expect(mayAdd({ ...inSpace, access: none }, 'eva@squer.io', 'neu@squer.io', 'read')).toBe(false);
+  });
+
+  it('never offers removing or changing access that comes from a workspace', () => {
+    const person = internal('eva@squer.io', [
+      membership({ artifactId: 'single' }),
+      membership({ artifactId: 'space', canManage: false, viaWorkspace: { id: 'w', name: 'Kunde A' }, place: { workspaceId: 'w', workspaceName: 'Kunde A', folders: ['Pitch'] } }),
+    ]);
+    expect(removable(person).map((item) => item.artifactId)).toEqual(['single']);
   });
 });
 

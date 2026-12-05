@@ -82,20 +82,24 @@ const RANK: Record<MemberLevel, number> = { read: 1, share: 2, edit: 3 };
 
 interface Sharable {
   ownerEmail: string;
+  /** Null: private space, where the owner has every right already. */
+  workspaceId: string | null;
   members: readonly ArtifactMember[];
   access: Access;
 }
 
 /**
  * Whether the signed-in person may add this address to the artifact with this level; mirrors
- * mayAddMember and addMember of the API, which decide. Owner and admins give any level and may
- * change an existing member; members give at most their own level and only to new people.
+ * mayAddMember and addMember of the API, which decide. Owner, admins and members of the workspace
+ * with "edit" give any level and may change an existing member; everybody else gives at most the
+ * own level and only to new people.
  */
 export function mayAdd(artifact: Sharable, me: string, target: string, level: MemberLevel): boolean {
-  if (target === artifact.ownerEmail) return false;
+  if (artifact.workspaceId === null && target === artifact.ownerEmail) return false;
   if (artifact.access.manageMembers) return true;
-  const own = artifact.members.find((member) => member.email === me);
-  if (!artifact.access.share || !own || RANK[own.level] < RANK.share) return false;
+  // The own level comes from the artifact or from its workspace (access.level), whichever is higher.
+  const own = artifact.access.level ?? artifact.members.find((member) => member.email === me)?.level;
+  if (!artifact.access.share || !own || RANK[own] < RANK.share) return false;
   if (artifact.members.some((member) => member.email === target)) return false;
-  return RANK[level] <= RANK[own.level];
+  return RANK[level] <= RANK[own];
 }

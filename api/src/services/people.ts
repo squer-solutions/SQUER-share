@@ -1,15 +1,17 @@
-import { accessOf, isInternal, memberOf } from '../domain/access.js';
+import { isInternal, memberOf } from '../domain/access.js';
 import { ShareError } from '../domain/errors.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail } from '../domain/grants.js';
 import { expiresSoon, extendedExpiry, type ExtendDays } from '../domain/people.js';
-import type { Artifact, Grant, Principal } from '../domain/types.js';
-import { changeExpiry, revokeGrant, type AdminDeps } from './admin.js';
+import type { Grant, Principal } from '../domain/types.js';
+import { artifactsWithAccess, changeExpiry, revokeGrant, type AdminDeps } from './admin.js';
 import { removeMember } from './members.js';
 
 /**
  * Actions of the page "Benutzer" on all artifacts of one person at once. Each one touches only what
- * the signed-in person may change on the single artifact (right "share" for grants, owner or admin
- * for members) and goes through the same service functions as the single action. Everything else is
+ * the signed-in person may change on the single artifact (right "share" for grants; owner, admin or
+ * "edit" in the workspace for members; the rights include the workspace the artifact lies in) and
+ * goes through the same service functions as the single action. Memberships in a workspace are
+ * never touched here; they are managed in the workspace. Everything else is
  * left as it is: `skipped` counts what the person may see but not change; what they may not see is
  * neither changed nor counted.
  */
@@ -35,12 +37,10 @@ async function grantsOf(
   deps: AdminDeps, principal: Principal, email: string, wanted: (grant: Grant) => boolean,
 ): Promise<Split> {
   const grants = (await deps.store.listGrantsByEmail(email)).filter(wanted);
-  const artifacts = new Map<string, Artifact | undefined>();
-  for (const id of new Set(grants.map((grant) => grant.artifactId))) artifacts.set(id, await deps.store.getArtifact(id));
+  const rights = new Map((await artifactsWithAccess(deps.store, principal)).map(({ artifact, access }) => [artifact.id, access]));
   const result: Split = { allowed: [], skipped: 0 };
   for (const grant of grants) {
-    const artifact = artifacts.get(grant.artifactId);
-    const access = artifact ? accessOf(principal, artifact) : undefined;
+    const access = rights.get(grant.artifactId);
     if (access?.share) result.allowed.push(grant);
     else if (access?.view) result.skipped += 1;
   }
@@ -83,13 +83,15 @@ export async function extendExpiring(
   return { changed: allowed.length, skipped };
 }
 
-/** Removes the address as a member from every artifact whose members the person may manage. */
+/**
+ * Removes the address as a member from every artifact whose members the person may manage. Only
+ * member entries on artifacts; a membership in a workspace stays.
+ */
 export async function removeFromAll(deps: AdminDeps, principal: Principal, address: string): Promise<BulkResult> {
   const email = checkedEmail(principal, address);
   const result: BulkResult = { changed: 0, skipped: 0 };
-  for (const artifact of await deps.store.listArtifacts()) {
+  for (const { artifact, access } of await artifactsWithAccess(deps.store, principal)) {
     if (artifact.deletedAt !== null || !memberOf(artifact, email)) continue;
-    const access = accessOf(principal, artifact);
     if (access.manageMembers) {
       await removeMember(deps, principal, artifact.id, email);
       result.changed += 1;

@@ -1,5 +1,6 @@
 import { formatDate, useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
+import { placePath } from '../lib/places.js';
 import { navigate } from '../lib/router.js';
 import { MEMBER_LEVELS, type ExternalAccess, type InternalAccess, type UserPerson } from '../lib/types.js';
 import { shortName } from '../lib/users.js';
@@ -24,6 +25,9 @@ function Title({ item }: { item: Item }) {
       </button>{' '}
       {item.archived && <span className="tag">{t('adminArchived')}</span>}
       {item.deleted && <span className="tag revoked">{t('trashTag')}</span>}
+      {item.place && (
+        <span className="sub-t" title={t('infoPlace')}>{[item.place.workspaceName, ...item.place.folders].join(' › ')}</span>
+      )}
     </>
   );
 }
@@ -31,13 +35,16 @@ function Title({ item }: { item: Item }) {
 /** Shown instead of actions where the signed-in person may look but not change. */
 function OnlyOwner({ item }: { item: Item }) {
   const { t } = useI18n();
+  // In a workspace nobody owns an artifact; the rights come from the level there.
+  if (item.place) return <span className="small muted">{t('usersOnlyWorkspace')}</span>;
   return <span className="small muted" title={item.ownerEmail}>{t('usersOnly', { owner: shortName(item.ownerEmail) })}</span>;
 }
 
 /**
  * The artifacts of one person, opened below their row: per grant end, who shared and how often it
  * was opened; per membership the level. Actions appear only where the API said the signed-in person
- * may change this artifact (canShare, canManage); the API checks again on every call.
+ * may change this artifact (canShare, canManage); the API checks again on every call. Access that
+ * comes from a workspace is marked and changed only there.
  */
 export function UserDetails({ person, onChanged, onFailed, onChangeExpiry }: Props) {
   const { t, language } = useI18n();
@@ -102,6 +109,13 @@ export function UserDetails({ person, onChanged, onFailed, onChangeExpiry }: Pro
           <tr key={item.artifactId}>
             <td data-label={t('usersColArtifact')}><Title item={item} /></td>
             <td data-label={t('membersColAccess')}>
+              {item.viaWorkspace && (
+                <>
+                  <span className="tag">{t(`memberAccess_${item.role === 'owner' ? 'edit' : item.role}`)}</span>{' '}
+                  <span className="small muted">{t('usersViaWorkspace', { name: item.viaWorkspace.name })}</span>
+                </>
+              )}
+              {!item.viaWorkspace && <>
               {item.role === 'owner' && <span className="tag brand">{t('membersOwner')}</span>}
               {item.role !== 'owner' && !item.canManage && <span className="tag">{t(`memberAccess_${item.role}`)}</span>}
               {item.role !== 'owner' && item.canManage && (
@@ -113,12 +127,17 @@ export function UserDetails({ person, onChanged, onFailed, onChangeExpiry }: Pro
                   {MEMBER_LEVELS.map((level) => <option key={level} value={level}>{t(`memberAccess_${level}`)}</option>)}
                 </select>
               )}
+              </>}
             </td>
             <td data-label={t('usersColAddedBy')} title={item.addedBy ?? undefined}>
               {item.addedBy && item.addedAt ? `${shortName(item.addedBy)} · ${formatDate(language, item.addedAt)}` : t('none')}
             </td>
             <td className="row-actions">
-              {item.role === 'owner' ? null : item.canManage
+              {item.viaWorkspace ? (
+                <button className="textlink small" onClick={() => navigate(placePath({ kind: 'workspace', workspaceId: item.viaWorkspace?.id ?? '', folderId: null }))}>
+                  {t('usersManageInWorkspace')}
+                </button>
+              ) : item.role === 'owner' ? null : item.canManage
                 ? <button className="btn small danger" onClick={() => remove(item)}>{t('membersRemove')}</button>
                 : <OnlyOwner item={item} />}
             </td>
