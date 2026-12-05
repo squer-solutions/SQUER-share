@@ -11,6 +11,7 @@ import * as admin from '../services/admin.js';
 import * as fileHistory from '../services/fileHistory.js';
 import * as trash from '../services/trash.js';
 import * as workspaces from '../services/workspaces.js';
+import { invitationTools } from './invitationTools.js';
 import { workspaceTools } from './workspaceTools.js';
 
 /** Smaller than the portal's 25 MB: the file travels base64-encoded inside one JSON-RPC message. */
@@ -18,7 +19,7 @@ export const MCP_MAX_FILE_BYTES = 8 * 1024 * 1024;
 
 export type ToolDeps = admin.AdminDeps & {
   portalOrigin: string;
-  /** Mail domains of SQUER accounts for new workspace members (S-78); without it only squer.io. */
+  /** Mail domains of SQUER accounts: new workspace members (S-78), never invited as externals (S-83); without it only squer.io. */
   internalDomains?: readonly string[];
 };
 
@@ -109,8 +110,8 @@ function fileBytes(input: z.output<typeof uploadInput>): Uint8Array {
  * services as the administration area, so the same rights apply (domain/access.ts): employees
  * see and change only what they own, what was shared with them or what lies in their workspaces,
  * admins everything. Existing
- * grants can be changed and revoked here (S-23); new grants come with an invitation, which is
- * sent from the person's mailbox in the administration area (S-16). "Delete" moves to the trash,
+ * grants can be changed and revoked here (S-23); new grants come with an invitation in three steps
+ * (invitationTools.ts, S-83), whose mail the person sends from their own mailbox. "Delete" moves to the trash,
  * restorable for 30 days (S-21).
  */
 export const TOOLS: readonly ToolSpec[] = [
@@ -221,7 +222,7 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'revoke_grant',
     title: 'Revoke access',
-    description: 'Revokes one recipient\'s access to an artifact at once, also for a page they have open (next load). Final: to give access again, invite again in the administration area. Confirm with the person first.',
+    description: 'Revokes one recipient\'s access to an artifact at once, also for a page they have open (next load). Final: to give access again, invite again. Confirm with the person first.',
     input: z.object({ artifactId, grantId }),
     readOnly: false,
     destructive: true,
@@ -281,4 +282,6 @@ export const TOOLS: readonly ToolSpec[] = [
   }),
   // Workspaces, folders, members and moving (S-77), in workspaceTools.ts.
   ...workspaceTools(tool),
+  // Inviting an external person in three steps (S-83), in invitationTools.ts.
+  ...invitationTools(tool),
 ];

@@ -122,13 +122,15 @@ describe('internal addresses (S-78)', () => {
 });
 
 describe('workspace tools of the connector (S-77)', () => {
-  it('offers no tool that invites, grants or sends mail, and marks the destructive ones', () => {
+  it('offers no workspace tool that invites or sends mail, and marks the destructive ones', () => {
     const names = TOOLS.map((tool) => tool.name);
     for (const name of ['create_workspace', 'rename_workspace', 'set_workspace_default_expiry', 'create_folder', 'rename_folder',
       'delete_folder', 'move_artifact', 'add_workspace_member', 'change_workspace_member_level', 'remove_workspace_member']) {
       expect(names).toContain(name);
     }
-    expect(names.filter((name) => /invite|mail|send|grant_access|create_grant|add_grant/.test(name))).toEqual([]);
+    // Externals are invited to single artifacts only, by the three tools of S-83 (invitations.test.ts); nothing sends mail.
+    expect(names.filter((name) => /invit|mail|send|grant_access|create_grant|add_grant/.test(name)))
+      .toEqual(['prepare_invitation', 'invite_external', 'record_invitation_sent']);
     const spec = (name: string) => TOOLS.find((tool) => tool.name === name);
     for (const name of ['delete_folder', 'remove_workspace_member']) expect(spec(name)?.destructive).toBe(true);
     for (const name of ['delete_folder', 'remove_workspace_member', 'move_artifact']) expect(spec(name)?.description).toContain('Confirm with the person first');

@@ -37,7 +37,7 @@ function defaultExpiryOf(input: z.output<typeof defaultExpiryInput>): DefaultExp
 function internalEmail(deps: ToolDeps, value: string): string {
   const email = normalizeEmail(value);
   if (!isInternalAddress(email, deps.internalDomains ?? DEFAULT_INTERNAL_DOMAINS)) {
-    throw new ShareError('invalid', 'only SQUER addresses can be members of a workspace; externals are invited to single artifacts in the portal');
+    throw new ShareError('invalid', 'only SQUER addresses can be members of a workspace; externals are invited to single artifacts (prepare_invitation)');
   }
   return email;
 }
@@ -118,7 +118,7 @@ export function workspaceTools(tool: Define): ToolSpec[] {
     tool({
       name: 'add_workspace_member',
       title: 'Add workspace member',
-      description: 'Adds a SQUER colleague to a workspace with a level; the level applies to every artifact in the workspace. Only SQUER addresses are accepted: externals can never be members and are not invited here (invite them to single artifacts in the portal). No mail is sent; tell the colleague yourself. Needs the level edit in the workspace (or admin). For somebody who is a member already use change_workspace_member_level.',
+      description: 'Adds a SQUER colleague to a workspace with a level; the level applies to every artifact in the workspace. Only SQUER addresses are accepted: externals can never be members and are not invited to a workspace (invite them to single artifacts, starting with prepare_invitation). No mail is sent; tell the colleague yourself. Needs the level edit in the workspace (or admin). For somebody who is a member already use change_workspace_member_level.',
       input: z.object({ workspaceId, email: memberEmail, level }),
       readOnly: false,
       run: (deps, principal, input) =>
