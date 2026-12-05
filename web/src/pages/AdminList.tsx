@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Avatars } from '../components/Avatars.js';
 import { Icon } from '../components/Icon.js';
 import { Menu, type MenuItem } from '../components/Menu.js';
 import { useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
-import { artifactPath, folderTargets, folderTrail, mayMove, placePath, type Place } from '../lib/places.js';
+import { artifactPath, displayName, folderTargets, folderTrail, mayMove, placePath, type Place } from '../lib/places.js';
 import { portalUrl } from '../lib/portal.js';
 import { navigate } from '../lib/router.js';
 import { viewerPath } from '../lib/routes.js';
-import { isAdmin, type ArtifactSummary, type FolderView, type Me, type Sidebar as SidebarData } from '../lib/types.js';
+import { PAGE_SIZE, placeLabel, reloadSize, useDebounced } from '../lib/search.js';
+import {
+  isAdmin, type ArtifactHit, type ArtifactSort, type ArtifactSummary, type FolderView, type Me, type Page, type Sidebar as SidebarData,
+} from '../lib/types.js';
 import { ArtifactMove } from './ArtifactMove.js';
 import { ArtifactRows } from './ArtifactRows.js';
 import { MoveDialog, type MoveTarget } from './MoveDialog.js';
@@ -26,26 +29,56 @@ type Dialog =
   | { kind: 'moveArtifact'; item: ArtifactSummary };
 
 const TOP = '';
+const SORTS: readonly ArtifactSort[] = ['updated', 'title'];
+
+/** What is typed into the search field belongs to one place; in another place the field is empty again. */
+interface Typed {
+  path: string;
+  text: string;
+  /** Search everything the person may see instead of the place shown. */
+  everywhere: boolean;
+}
+
+/** The rows loaded so far, with the request they answer. */
+interface Loaded extends Page<ArtifactHit> {
+  key: string;
+}
 
 /**
  * The artifact area (S-43): the sidebar with workspaces, private space, shared, all and trash on
  * the left; on the right the artifacts of the chosen place. A click on a row opens the preview;
  * everything else is in the row's menu, which offers only what the person may do. The API checks
- * every action again.
+ * every action again. The API also searches, sorts and pages (S-79, S-80): the field asks it when
+ * typing pauses, "Mehr laden" fetches the next page. In a workspace the search covers the whole
+ * workspace; "Überall" covers everything the person may see.
  */
 export function AdminList({ place, me }: { place: Place; me: Me }) {
   const { t } = useI18n();
   const admin = isAdmin(me);
   const [side, setSide] = useState<SidebarData | null>(null);
-  const [items, setItems] = useState<ArtifactSummary[] | null>(null);
+  const [list, setList] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
-  const [query, setQuery] = useState('');
+  const [typed, setTyped] = useState<Typed>({ path: '', text: '', everywhere: false });
+  const [sort, setSort] = useState<ArtifactSort>('updated');
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle');
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
   const [version, setVersion] = useState(0);
   const path = placePath(place);
   const workspaceId = place.kind === 'workspace' ? place.workspaceId : null;
   const folderId = place.kind === 'workspace' ? place.folderId : null;
+
+  const query = typed.path === path ? typed.text : '';
+  const search = useDebounced(query.trim());
+  const everywhere = typed.path === path && typed.everywhere && search !== '' && place.kind !== 'all';
+  // With a search text a workspace is searched as a whole, from every folder of it.
+  const scope = everywhere || place.kind === 'trash' ? 'all' as const
+    : place.kind === 'workspace' ? { workspaceId: place.workspaceId, folderId: search === '' ? place.folderId : null }
+      : place.kind;
+  const key = JSON.stringify([path, scope, search, sort]);
+  const shown = list?.key === key ? list : null;
+  const latest = useRef({ rows: 0 });
+  latest.current = { rows: shown?.items.length ?? 0 };
 
   const reload = useCallback(() => setVersion((count) => count + 1), []);
 
@@ -57,16 +90,30 @@ export function AdminList({ place, me }: { place: Place; me: Me }) {
 
   useEffect(() => {
     let current = true;
-    setItems(null);
     setFailed(false);
+    setMore('idle');
     if (place.kind === 'trash') return undefined;
-    const request = place.kind === 'workspace' ? adminApi.listIn(place.workspaceId, place.folderId) : adminApi.list(place.kind);
-    request.then((data) => { if (current) setItems(data); }, () => { if (current) setFailed(true); });
+    // After a change the rows shown are loaded again, as many as there were.
+    adminApi.page({ place: scope, q: search, sort, limit: reloadSize(latest.current.rows) })
+      .then((data) => { if (current) setList({ ...data, key }); }, () => { if (current) setFailed(true); });
     return () => { current = false; };
-    // The path describes the place completely, so it stands for it in the dependencies.
-  }, [path, version]);
+    // The key describes place, scope, search text and order completely.
+  }, [key, version]);
 
-  useEffect(() => { setQuery(''); setNotice(null); }, [path]);
+  useEffect(() => { setNotice(null); }, [path]);
+
+  async function loadMore(from: Loaded) {
+    if (from.nextCursor === null) return;
+    setMore('loading');
+    try {
+      const next = await adminApi.page({ place: scope, q: search, sort, limit: PAGE_SIZE, cursor: from.nextCursor });
+      // Dropped when the list was loaded anew in the meantime.
+      setList((now) => (now === from ? { ...next, items: [...from.items, ...next.items], key: from.key } : now));
+      setMore('idle');
+    } catch {
+      setMore('failed');
+    }
+  }
 
   const workspace = side?.workspaces.find((item) => item.id === workspaceId);
   const trail = workspace ? folderTrail(workspace.folders, folderId) : [];
@@ -162,6 +209,12 @@ export function AdminList({ place, me }: { place: Place; me: Me }) {
     }))];
   }
 
+  /** Where a search hit lies: workspace and folders, the own private space, or the one of its owner. */
+  function hitPlace(item: ArtifactHit): string {
+    if (item.place) return placeLabel(item.place);
+    return item.ownerEmail === me.email ? t('place_mine') : t('placeOf', { name: displayName(item.ownerEmail) });
+  }
+
   const close = () => setDialog(null);
   const done = () => { close(); reload(); };
   const missing = place.kind === 'workspace' && side !== null && !workspace;
@@ -207,18 +260,45 @@ export function AdminList({ place, me }: { place: Place; me: Me }) {
           {place.kind !== 'workspace' && <p className="small muted">{t(`placeHint_${place.kind}`)}</p>}
           {notice && <p className={notice.ok ? 'notice' : 'warnbox'} role="status">{notice.text}</p>}
           {!missing && (
-            <section className="panel list">
+            <section className="panel list" aria-busy={!failed && !shown}>
               <div className="bar">
                 <input type="search" className="search" placeholder={t('listSearch')} aria-label={t('listSearch')} value={query}
-                  onChange={(e) => setQuery(e.target.value)} />
+                  onChange={(e) => setTyped({ path, text: e.target.value, everywhere: typed.path === path && typed.everywhere })} />
+                {search !== '' && place.kind !== 'all' && (
+                  <span className="seg" role="group" aria-label={t('searchScope')}>
+                    <button type="button" className={everywhere ? '' : 'on'} aria-pressed={!everywhere}
+                      onClick={() => setTyped({ path, text: query, everywhere: false })}>
+                      {t('searchScopeHere', { name: workspace?.name ?? placeName })}
+                    </button>
+                    <button type="button" className={everywhere ? 'on' : ''} aria-pressed={everywhere}
+                      onClick={() => setTyped({ path, text: query, everywhere: true })}>{t('searchScopeAll')}</button>
+                  </span>
+                )}
+                {search !== '' && shown && <span className="small muted" role="status">{t('searchHits', { count: shown.total })}</span>}
+                <span className="spacer" />
+                <select className="sort" aria-label={t('sortLabel')} value={sort}
+                  onChange={(e) => setSort(SORTS.find((item) => item === e.target.value) ?? 'updated')}>
+                  {SORTS.map((item) => <option key={item} value={item}>{t(`sort_${item}`)}</option>)}
+                </select>
               </div>
               {failed && <p className="error pad">{t('error')}</p>}
-              {!failed && !items && <p className="muted pad">{t('loading')}</p>}
-              {!failed && items && (
-                <ArtifactRows items={items} folders={subfolders} query={query}
+              {!failed && !shown && <p className="muted pad">{t(search === '' ? 'loading' : 'searchLoading')}</p>}
+              {!failed && shown && (
+                <ArtifactRows items={shown.items} query={search}
+                  folders={everywhere ? [] : subfolders}
+                  placeOf={search === '' ? undefined : hitPlace}
                   empty={t(place.kind === 'workspace' ? 'wsEmpty' : `adminEmpty_${place.kind}`)}
                   onOpenFolder={(item) => navigate(placePath({ kind: 'workspace', workspaceId: item.workspaceId, folderId: item.id }))}
                   artifactMenu={artifactMenu} folderMenu={folderMenu} />
+              )}
+              {!failed && shown && shown.nextCursor !== null && (
+                <div className="pager">
+                  <span className="small muted">{t('listShown', { shown: shown.items.length, total: shown.total })}</span>
+                  <button type="button" className="btn" disabled={more === 'loading'} onClick={() => { void loadMore(shown); }}>
+                    {t(more === 'loading' ? 'loading' : 'listMore')}
+                  </button>
+                  {more === 'failed' && <span className="error small" role="alert">{t('error')}</span>}
+                </div>
               )}
             </section>
           )}

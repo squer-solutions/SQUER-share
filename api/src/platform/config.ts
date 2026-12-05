@@ -21,6 +21,8 @@ export interface Config {
   guestDirectoryClientId: string;
   /** Client ID of the identity id-share, which signs in to that app registration. */
   managedIdentityClientId: string;
+  /** Mail domains of SQUER accounts; the connector adds only these as workspace members (S-78). */
+  internalDomains: string[];
   store: 'azure' | 'memory';
 }
 
@@ -44,6 +46,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     externalTenantDomain: env.EXTERNAL_TENANT_DOMAIN ?? '',
     guestDirectoryClientId: env.GUEST_DIRECTORY_CLIENT_ID ?? '',
     managedIdentityClientId: env.AZURE_CLIENT_ID ?? '',
+    internalDomains: (env.INTERNAL_DOMAINS || 'squer.io').split(',').map((item) => item.trim().toLowerCase()).filter(Boolean),
     store,
   };
 }

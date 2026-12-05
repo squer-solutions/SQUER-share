@@ -13,4 +13,9 @@ export class MemoryDirectory implements GuestDirectory {
     this.emails.add(key);
     return 'created';
   }
+
+  async removeGuest(email: string): Promise<'removed' | 'absent'> {
+    if (this.failWith) throw this.failWith;
+    return this.emails.delete(email.toLowerCase()) ? 'removed' : 'absent';
+  }
 }

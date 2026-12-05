@@ -1,16 +1,24 @@
 import { useState, type FormEvent } from 'react';
 import { formatDate, formatDateTime, useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
+import { initialExpiryChoice } from '../lib/expiry.js';
 import { expiryFrom } from '../lib/invitation.js';
-import type { GrantView } from '../lib/types.js';
+import type { DefaultExpiry, GrantView } from '../lib/types.js';
 import { ExpiryPicker } from './ExpiryPicker.js';
 import type { InviteTarget } from './InviteDialog.js';
 
+interface InviteFormProps {
+  /** The workspace the artifact lies in: its default expiry is preselected; every other period stays selectable. */
+  workspace?: { name: string; defaultExpiry: DefaultExpiry };
+  onInvite(target: InviteTarget): void;
+}
+
 /** Sharing with externals: the invitation form and the table of invited people, as before; only moved here. */
-export function InviteForm({ onInvite }: { onInvite(target: InviteTarget): void }) {
+export function InviteForm({ workspace, onInvite }: InviteFormProps) {
   const { t } = useI18n();
   const [email, setEmail] = useState('');
-  const [choice, setChoice] = useState('30');
+  const preset = workspace?.defaultExpiry ?? null;
+  const [choice, setChoice] = useState(() => initialExpiryChoice(preset));
   const [date, setDate] = useState('');
 
   function submit(event: FormEvent) {
@@ -28,6 +36,11 @@ export function InviteForm({ onInvite }: { onInvite(target: InviteTarget): void 
         <ExpiryPicker choice={choice} date={date} onChange={(c, d) => { setChoice(c); setDate(d); }} />
         <button className="btn primary">{t('inviteStart')}</button>
       </div>
+      {workspace && preset !== null && (
+        <p className="small muted">
+          {t('inviteWorkspaceDefault', { name: workspace.name, period: preset === 'unlimited' ? t('grantUnlimited') : t('grantDays', { days: preset }) })}
+        </p>
+      )}
     </form>
   );
 }

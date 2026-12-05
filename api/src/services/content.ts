@@ -19,13 +19,21 @@ export async function fileForTicket(store: ShareStore, clock: Clock, token: stri
   const ticket = await store.getTicket(token);
   if (!ticket || ticketState(ticket, now) === 'dead') return undefined;
   const artifact = await store.getArtifact(ticket.artifactId);
-  if (!artifact || !artifact.variants.some((variant) => variant.key === ticket.variant)) return undefined;
+  if (!artifact) return undefined;
+  const earlierFileId = ticket.earlierFileId;
+  if (earlierFileId !== undefined) {
+    // An earlier file (S-74) goes only to an internal person with "edit", who gets a preview ticket
+    // (services/fileHistory.ts); never on a guest's ticket and not for an artifact in the trash.
+    if (ticket.purpose !== 'preview' || artifact.deletedAt !== null) return undefined;
+  } else if (!artifact.variants.some((variant) => variant.key === ticket.variant)) return undefined;
   if (ticket.purpose === 'view') {
     if (artifact.archivedAt !== null || artifact.deletedAt !== null) return undefined;
     const grants = await store.listGrantsByArtifact(ticket.artifactId);
     if (!grants.some((grant) => grant.email === ticket.email && isGrantActive(grant, now))) return undefined;
   }
-  const file = await store.getFile(ticket.artifactId, ticket.variant);
+  const file = earlierFileId !== undefined
+    ? await store.getEarlierFileContent(ticket.artifactId, earlierFileId)
+    : await store.getFile(ticket.artifactId, ticket.variant);
   if (!file) return undefined;
   // The store decides which request was first; the grace period counts from that one, also for a
   // request that lost the race or read the ticket before another one marked it.

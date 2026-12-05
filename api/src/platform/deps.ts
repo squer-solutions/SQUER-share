@@ -15,6 +15,7 @@ export interface Deps {
   ids: Ids;
   contentBaseUrl: string;
   portalOrigin: string;
+  internalDomains: readonly string[];
 }
 
 const systemClock: Clock = { now: () => new Date() };
@@ -26,6 +27,7 @@ const systemIds: Ids = {
 /** Without its settings no account can be created, so nothing can be shared (S-2). */
 const unconfiguredDirectory: GuestDirectory = {
   ensureGuest: async () => { throw new ShareError('unavailable', 'guest directory not configured'); },
+  removeGuest: async () => { throw new ShareError('unavailable', 'guest directory not configured'); },
 };
 
 function guestDirectory(config: Config): GuestDirectory {
@@ -45,6 +47,7 @@ export function deps(): Deps {
   const store = config.store === 'memory' ? new MemoryStore() : new AzureStore(config.storageAccountName);
   cached = {
     config, store, directory: guestDirectory(config), clock: systemClock, ids: systemIds, contentBaseUrl: config.contentBaseUrl, portalOrigin: config.portalOrigin,
+    internalDomains: config.internalDomains,
   };
   return cached;
 }

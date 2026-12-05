@@ -1,13 +1,18 @@
 import { accessOf, isAdmin, isInternal, memberOf, workspaceLevel, type Access } from '../domain/access.js';
 import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
+import { defaultExpiresAt } from '../domain/expiry.js';
 import { inspectFile } from '../domain/inspect.js';
+import { keepCurrentFile, pruneEarlierFiles } from './earlierFiles.js';
 import { inspectionOf, worstLevel } from '../domain/inspection.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
+import { paginate, type Page, type PageRequest, type Position } from '../domain/paging.js';
+import { matchesSearch, normalizeText, searchTerms } from '../domain/search.js';
 import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js';
-import type { Artifact, ArtifactVariant, FindingLevel, Grant, Invitation, Principal, ViewEvent, Workspace } from '../domain/types.js';
+import type { Artifact, ArtifactVariant, DefaultExpiry, FindingLevel, Folder, Grant, Invitation, Principal, ViewEvent, Workspace } from '../domain/types.js';
 import { VARIANT_KEYS, type VariantKey } from '../domain/variants.js';
-import { folderPath } from '../domain/workspaces.js';
+import { folderPath, subtreeIds } from '../domain/workspaces.js';
+import { recordActivity } from './activityLog.js';
 
 export interface AdminDeps {
   store: ShareStore;
@@ -39,7 +44,7 @@ export interface GrantView extends Grant {
 
 /** Where an artifact lies, for the breadcrumb: null workspace is the owner's private space. */
 export interface ArtifactPlace {
-  workspace: { id: string; name: string; memberCount: number; memberEmails: string[] } | null;
+  workspace: { id: string; name: string; memberCount: number; memberEmails: string[]; defaultExpiry: DefaultExpiry } | null;
   /** Folders from the top level of the workspace down to the one the artifact lies in. */
   folders: { id: string; name: string }[];
 }
@@ -129,25 +134,98 @@ export function inPlace(
   return artifact.workspaceId === place.workspaceId && artifact.folderId === place.folderId;
 }
 
+/** updated: last change first (default). title: German title from A to Z, ignoring case and diacritics. */
+export type ArtifactSort = 'updated' | 'title';
+
+export interface ListOptions extends PageRequest {
+  /**
+   * Search text: every word must occur in the German or English title or description or in a file
+   * name (domain/search.ts). With a search text a workspace place covers the folder and everything
+   * below it (the whole workspace for its top level); without one it is exactly that level.
+   */
+  q?: string | undefined;
+  sort?: ArtifactSort | undefined;
+  /** false leaves out deactivated artifacts. */
+  includeArchived?: boolean | undefined;
+}
+
+/** Where a listed artifact lies, for display: the workspace and the folder names from the top level down. */
+export interface ListedPlace {
+  workspaceId: string;
+  workspaceName: string;
+  folders: string[];
+}
+
+/** A row of a list or of a search result; place is null in a private space. */
+export interface ArtifactHit extends ArtifactSummary {
+  place: ListedPlace | null;
+}
+
+/** The fields a search looks into. */
+export function searchFields(artifact: Artifact): string[] {
+  return [artifact.title, artifact.titleEn, artifact.description, artifact.descriptionEn, ...artifact.variants.map((item) => item.fileName)];
+}
+
+function positionOf(artifact: Artifact, sort: ArtifactSort): Position {
+  return { key: sort === 'title' ? normalizeText(artifact.title) : artifact.updatedAt, id: artifact.id };
+}
+
 /**
- * Artifacts outside the trash that the person may see, by place. A workspace the person may not
- * see answers not_found, like an unknown one.
+ * One page of the artifacts outside the trash that the person may see, by place, optionally
+ * narrowed by a search text (S-79, S-80). There is no index: every call reads all artifacts and
+ * workspaces, keeps what accessOf lets the person see, then matches, sorts and cuts the page here;
+ * grants and views are read only for the rows of the page. Rows, total and cursor therefore never
+ * contain or count an artifact without the right to view. A workspace the person may not see
+ * answers not_found, like an unknown one.
  */
-export async function listArtifacts(deps: AdminDeps, principal: Principal, place: ListPlace = 'all'): Promise<ArtifactSummary[]> {
+export async function listArtifactsPage(
+  deps: AdminDeps, principal: Principal, place: ListPlace = 'all', options: ListOptions = {},
+): Promise<Page<ArtifactHit>> {
   const now = deps.clock.now();
+  const terms = searchTerms(options.q);
+  const sort = options.sort ?? 'updated';
+  // Folders a search inside a workspace covers; null means the whole workspace.
+  let below: Set<string> | null = null;
   if (typeof place !== 'string') {
     const wanted = await deps.store.getWorkspace(place.workspaceId);
     if (workspaceLevel(principal, wanted) === null) throw new ShareError('not_found', 'workspace not found');
+    if (terms.length > 0 && place.folderId !== null) {
+      below = new Set(subtreeIds(await deps.store.listFolders(place.workspaceId), place.folderId));
+    }
   }
-  const result: ArtifactSummary[] = [];
-  for (const { artifact, access, workspace } of await artifactsWithAccess(deps.store, principal)) {
-    if (artifact.deletedAt !== null || !inPlace(place, principal, artifact, access, workspace)) continue;
+  const visible = (await artifactsWithAccess(deps.store, principal)).filter(({ artifact, access, workspace }) => {
+    // The right to view comes first; nothing below ever sees an artifact without it.
+    if (artifact.deletedAt !== null || !access.view) return false;
+    if (options.includeArchived === false && artifact.archivedAt !== null) return false;
+    if (terms.length === 0 || typeof place === 'string') {
+      if (!inPlace(place, principal, artifact, access, workspace)) return false;
+    } else {
+      if (artifact.workspaceId !== place.workspaceId) return false;
+      if (below !== null && (artifact.folderId === null || !below.has(artifact.folderId))) return false;
+    }
+    return matchesSearch(terms, searchFields(artifact));
+  });
+  const page = paginate(visible, ({ artifact }) => positionOf(artifact, sort), sort, sort === 'title' ? 'asc' : 'desc', options);
+  const folders = new Map<string, Folder[]>();
+  const items: ArtifactHit[] = [];
+  for (const { artifact, access, workspace } of page.items) {
     const grants = await deps.store.listGrantsByArtifact(artifact.id);
     const views = await deps.store.listViewsByArtifact(artifact.id);
     const activeGrants = grants.filter((grant) => grantStatus(grant, now) === 'active').length;
-    result.push({ ...artifact, ...summarize(artifact.variants), activeGrants, grants: grants.length, views: views.length, access });
+    if (workspace && !folders.has(workspace.id)) folders.set(workspace.id, await deps.store.listFolders(workspace.id));
+    const listed: ListedPlace | null = workspace ? {
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
+      folders: folderPath(folders.get(workspace.id) ?? [], artifact.folderId).map((folder) => folder.name),
+    } : null;
+    items.push({ ...artifact, ...summarize(artifact.variants), activeGrants, grants: grants.length, views: views.length, access, place: listed });
   }
-  return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return { items, nextCursor: page.nextCursor, total: page.total };
+}
+
+/** Every artifact of a place in one list, last change first; for callers that need all of them. */
+export async function listArtifacts(deps: AdminDeps, principal: Principal, place: ListPlace = 'all'): Promise<ArtifactHit[]> {
+  return (await listArtifactsPage(deps, principal, place)).items;
 }
 
 export interface ArtifactTexts {
@@ -215,17 +293,19 @@ export async function createArtifact(
     folderId: target.folderId,
   };
   await deps.store.putArtifact(artifact);
+  await recordActivity(deps, principal, 'artifact_created', artifact);
   return artifact;
 }
 
-function sortVariants(variants: ArtifactVariant[]): ArtifactVariant[] {
+export function sortVariants(variants: ArtifactVariant[]): ArtifactVariant[] {
   return [...variants].sort((a, b) => VARIANT_KEYS.indexOf(a.key) - VARIANT_KEYS.indexOf(b.key));
 }
 
 /**
  * Uploads or replaces the file of one variant (language × device). Existing grants stay; guests
  * see the new file on their next open. Every upload is inspected anew and the report is stored with
- * the variant (domain/inspect.ts); the report informs and never rejects a file.
+ * the variant (domain/inspect.ts); the report informs and never rejects a file. A file that is
+ * replaced stays as an earlier file of its variant, the last ten of them (S-73).
  */
 export async function uploadFile(
   deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey, fileName: string, body: Uint8Array,
@@ -236,8 +316,9 @@ export async function uploadFile(
   if (!contentType) throw new ShareError('invalid', 'file type not allowed');
   if (body.byteLength === 0) throw new ShareError('invalid', 'file is empty');
   if (body.byteLength > MAX_FILE_BYTES) throw new ShareError('too_large', 'file too large');
-  await deps.store.putFile(artifactId, variant, { contentType, body });
   const now = deps.clock.now().toISOString();
+  await keepCurrentFile(deps, artifact, variant, now, principal.email);
+  await deps.store.putFile(artifactId, variant, { contentType, body });
   const entry: ArtifactVariant = {
     key: variant, fileName: name, contentType, sizeBytes: body.byteLength, uploadedAt: now, uploadedBy: principal.email,
     inspection: inspectionOf(inspectFile(name, contentType, body, variant), now),
@@ -249,24 +330,37 @@ export async function uploadFile(
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  await pruneEarlierFiles(deps.store, artifactId, variant);
+  const replaced = artifact.variants.some((item) => item.key === variant);
+  await recordActivity(deps, principal, replaced ? 'version_replaced' : 'version_uploaded', updated, { variant, fileName: name });
   return updated;
 }
 
-/** Takes a variant out of the artifact. The file stays in storage until the artifact is deleted for good. */
+/**
+ * Takes a variant out of the artifact. Its file becomes an earlier file of the variant and can be
+ * restored, as long as it is among the last ten (S-75); it is gone when the artifact is deleted for good.
+ */
 export async function removeVariant(
   deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey,
 ): Promise<Artifact> {
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'edit');
-  if (!artifact.variants.some((item) => item.key === variant)) throw new ShareError('not_found', 'variant not found');
+  const removed = artifact.variants.find((item) => item.key === variant);
+  if (!removed) throw new ShareError('not_found', 'variant not found');
+  const now = deps.clock.now().toISOString();
+  await keepCurrentFile(deps, artifact, variant, now, principal.email);
   const updated: Artifact = {
     ...artifact,
     variants: artifact.variants.filter((item) => item.key !== variant),
-    updatedAt: deps.clock.now().toISOString(),
+    updatedAt: now,
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  await pruneEarlierFiles(deps.store, artifactId, variant);
+  await recordActivity(deps, principal, 'version_removed', updated, { variant, fileName: removed.fileName });
   return updated;
 }
+
+const TEXT_FIELDS = ['title', 'description', 'titleEn', 'descriptionEn'] as const;
 
 export async function updateArtifact(
   deps: AdminDeps, principal: Principal, artifactId: string,
@@ -288,6 +382,11 @@ export async function updateArtifact(
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  const fields = TEXT_FIELDS.filter((field) => updated[field] !== artifact[field]);
+  if (fields.length > 0) await recordActivity(deps, principal, 'artifact_texts_changed', updated, { fields });
+  if ((archivedAt === null) !== (artifact.archivedAt === null)) {
+    await recordActivity(deps, principal, archivedAt === null ? 'artifact_activated' : 'artifact_deactivated', updated);
+  }
   return updated;
 }
 
@@ -312,6 +411,7 @@ export async function changeOwner(deps: AdminDeps, principal: Principal, artifac
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  await recordActivity(deps, principal, 'owner_changed', updated, { email: owner, from: artifact.ownerEmail });
   return updated;
 }
 
@@ -327,6 +427,8 @@ export async function artifactDetails(deps: AdminDeps, principal: Principal, art
       memberCount: workspace.members.length,
       // Who else belongs to the workspace is shown only to those who belong to it themselves.
       memberEmails: insider ? workspace.members.map((member) => member.email) : [],
+      // Preselects the expiry in the share dialog (S-76).
+      defaultExpiry: workspace.defaultExpiry,
     } : null,
     folders: folderPath(folders, artifact.folderId).map((folder) => ({ id: folder.id, name: folder.name })),
   };
@@ -353,22 +455,28 @@ export async function artifactDetails(deps: AdminDeps, principal: Principal, art
  * updated instead of duplicated, so there is at most one active grant per address and artifact.
  * The external account is created first if it does not exist yet (externals cannot sign up, S-2);
  * if that fails, nothing is shared.
+ * Without an expiry (undefined) the default applies (S-76): that of the workspace the artifact lies
+ * in, otherwise the standard of 30 days. An expiry that is given, also null for unlimited, wins.
  */
 export async function grantAccess(
-  deps: AdminDeps, principal: Principal, artifactId: string, input: { email: string; expiresAt: string | null },
+  deps: AdminDeps, principal: Principal, artifactId: string, input: { email: string; expiresAt?: string | null | undefined },
 ): Promise<Grant> {
-  await requireAccess(deps.store, principal, artifactId, 'share');
+  const { artifact, workspace } = await requireAccess(deps.store, principal, artifactId, 'share');
   const now = deps.clock.now();
   const email = normalizeEmail(input.email);
   if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
-  if (!isValidExpiry(input.expiresAt, now)) throw new ShareError('invalid', 'expiry must be in the future');
-  const expiresAt = input.expiresAt === null ? null : new Date(input.expiresAt).toISOString();
+  const wanted = input.expiresAt === undefined ? defaultExpiresAt(workspace?.defaultExpiry, now) : input.expiresAt;
+  if (!isValidExpiry(wanted, now)) throw new ShareError('invalid', 'expiry must be in the future');
+  const expiresAt = wanted === null ? null : new Date(wanted).toISOString();
   const existing = (await deps.store.listGrantsByArtifact(artifactId))
     .find((grant) => grant.email === email && grantStatus(grant, now) === 'active');
   await deps.directory.ensureGuest(email);
   if (existing) {
     const updated: Grant = { ...existing, expiresAt };
     await deps.store.putGrant(updated);
+    if (existing.expiresAt !== expiresAt) {
+      await recordActivity(deps, principal, 'grant_expiry_changed', artifact, { email, from: existing.expiresAt ?? '', to: expiresAt ?? '' });
+    }
     return updated;
   }
   const grant: Grant = {
@@ -382,29 +490,36 @@ export async function grantAccess(
     revokedBy: null,
   };
   await deps.store.putGrant(grant);
+  await recordActivity(deps, principal, 'grant_created', artifact, { email, to: expiresAt ?? '' });
   return grant;
 }
 
 export async function changeExpiry(
   deps: AdminDeps, principal: Principal, artifactId: string, grantId: string, expiresAt: string | null,
 ): Promise<Grant> {
-  await requireAccess(deps.store, principal, artifactId, 'share');
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'share');
   const grant = await requireGrant(deps.store, artifactId, grantId);
   const now = deps.clock.now();
   if (grant.revokedAt !== null) throw new ShareError('invalid', 'grant is revoked');
   if (!isValidExpiry(expiresAt, now)) throw new ShareError('invalid', 'expiry must be in the future');
   const updated: Grant = { ...grant, expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString() };
   await deps.store.putGrant(updated);
+  if (updated.expiresAt !== grant.expiresAt) {
+    await recordActivity(deps, principal, 'grant_expiry_changed', artifact, {
+      email: grant.email, from: grant.expiresAt ?? '', to: updated.expiresAt ?? '',
+    });
+  }
   return updated;
 }
 
 /** Revocation is final; a new grant is needed to share again. */
 export async function revokeGrant(deps: AdminDeps, principal: Principal, artifactId: string, grantId: string): Promise<Grant> {
-  await requireAccess(deps.store, principal, artifactId, 'share');
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'share');
   const grant = await requireGrant(deps.store, artifactId, grantId);
   if (grant.revokedAt !== null) return grant;
   const updated: Grant = { ...grant, revokedAt: deps.clock.now().toISOString(), revokedBy: principal.email };
   await deps.store.putGrant(updated);
+  await recordActivity(deps, principal, 'grant_revoked', artifact, { email: grant.email });
   return updated;
 }
 
@@ -415,7 +530,7 @@ export async function revokeGrant(deps: AdminDeps, principal: Principal, artifac
 export async function recordInvitation(
   deps: AdminDeps, principal: Principal, artifactId: string, grantId: string,
 ): Promise<Invitation> {
-  await requireAccess(deps.store, principal, artifactId, 'share');
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'share');
   const grant = await requireGrant(deps.store, artifactId, grantId);
   if (grantStatus(grant, deps.clock.now()) !== 'active') throw new ShareError('invalid', 'grant is not active');
   const invitation: Invitation = {
@@ -427,6 +542,7 @@ export async function recordInvitation(
     sentBy: principal.email,
   };
   await deps.store.addInvitation(invitation);
+  await recordActivity(deps, principal, 'invitation_recorded', artifact, { email: grant.email });
   return invitation;
 }
 

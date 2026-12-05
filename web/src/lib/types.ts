@@ -64,6 +64,31 @@ export interface ArtifactVariant {
   uploadedBy: string;
   /** Missing on files uploaded before the check existed: not inspected. */
   inspection?: Inspection;
+  /** Set when this file came back from the earlier files (S-73). */
+  restoredAt?: string;
+  restoredBy?: string;
+}
+
+/** A file that was the current one of a version before (api/src/domain/fileHistory.ts). */
+export interface EarlierFile {
+  id: string;
+  artifactId: string;
+  key: VariantKey;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  uploadedBy: string;
+  inspection?: Inspection;
+  replacedAt: string;
+  replacedBy: string;
+}
+
+/** One-time ticket for an earlier file, for the frame only. */
+export interface EarlierFilePreview {
+  contentUrl: string;
+  contentType: string;
+  variant: VariantKey;
 }
 
 /** A version in the list: only the verdict of its inspection; null means not inspected. */
@@ -119,9 +144,14 @@ export interface Workspace {
   id: string;
   name: string;
   members: ArtifactMember[];
+  /** Preselected expiry of new external grants for artifacts in this workspace. */
+  defaultExpiry: DefaultExpiry;
   createdAt: string;
   createdBy: string;
 }
+
+/** Default expiry of external grants: days from the moment of sharing, "unlimited", or null for the standard (30 days). */
+export type DefaultExpiry = number | 'unlimited' | null;
 
 export interface Folder {
   id: string;
@@ -150,7 +180,7 @@ export interface Sidebar {
 
 /** Where an artifact lies; workspace null is a private space. */
 export interface ArtifactPlace {
-  workspace: { id: string; name: string; memberCount: number; memberEmails: string[] } | null;
+  workspace: { id: string; name: string; memberCount: number; memberEmails: string[]; defaultExpiry: DefaultExpiry } | null;
   folders: { id: string; name: string }[];
 }
 
@@ -277,6 +307,14 @@ export interface BulkResult {
   skipped: number;
 }
 
+/** Answer of "Person löschen" (api/src/services/personDelete.ts). */
+export interface PersonDeleted {
+  removedGrants: number;
+  artifacts: number;
+  /** "failed": the grants are gone, but the account could not be deleted; the call can be repeated. */
+  account: 'removed' | 'absent' | 'failed';
+}
+
 export interface Me {
   provider: string;
   email: string;
@@ -290,4 +328,50 @@ export function isAdmin(me: Me | null): boolean {
 
 export function isInternal(me: Me | null): boolean {
   return me?.provider === 'aad' && (me.roles.includes('share_admin') || me.roles.includes('employee'));
+}
+
+/** One entry of the activity log (api/src/domain/activity.ts). kind is open: a newer API may know more. */
+export interface ActivityEvent {
+  id: string;
+  at: string;
+  actor: string;
+  kind: string;
+  artifactId: string | null;
+  workspaceId: string | null;
+  detail: { email?: string; from?: string; to?: string; variant?: string; fileName?: string; name?: string; fields?: string[] };
+}
+
+/** GET /api/manage/artifacts/{id}/activity and …/workspaces/{id}/activity: newest first. */
+export interface ActivityPage {
+  items: ActivityEvent[];
+  /** Pass as "after" for older entries; null when there are none. */
+  next: string | null;
+}
+
+/** Where a listed artifact lies: the workspace and the folder names from the top level down (api/src/services/admin.ts). */
+export interface ListedPlace {
+  workspaceId: string;
+  workspaceName: string;
+  folders: string[];
+}
+
+/** A row of the artifact list or of a search result; place is null in a private space. */
+export interface ArtifactHit extends ArtifactSummary {
+  place: ListedPlace | null;
+}
+
+/** One page of a list the API searches, sorts and cuts (S-80). */
+export interface Page<T> {
+  items: T[];
+  /** Null after the last page. */
+  nextCursor: string | null;
+  /** Rows that match in the whole list, not only on this page. */
+  total: number;
+}
+
+export type ArtifactSort = 'updated' | 'title';
+
+export interface UsersPage extends Page<UserPerson> {
+  /** People that match search text and status, by kind. */
+  counts: Record<'all' | 'external' | 'internal', number>;
 }

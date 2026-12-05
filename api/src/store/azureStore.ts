@@ -1,6 +1,12 @@
 import { odata, TableClient, type TableEntityResult } from '@azure/data-tables';
 import { DefaultAzureCredential, type TokenCredential } from '@azure/identity';
 import { BlobServiceClient, type ContainerClient } from '@azure/storage-blob';
+import {
+  activityKey, clampLimit, cleanDetail, isActivityKind, scopeOf,
+  type ActivityEvent, type ActivityPage, type ActivityPageRequest, type ActivityScope,
+} from '../domain/activity.js';
+import type { EarlierFile } from '../domain/fileHistory.js';
+import { parseDefaultExpiry, storedDefaultExpiry } from '../domain/expiry.js';
 import { inspectionFromRecord } from '../domain/inspection.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
@@ -14,7 +20,8 @@ import { parseVariant, type VariantKey } from '../domain/variants.js';
  * of an artifact are one JSON column (at most four entries, each with its inspection report, whose
  * size domain/inspection.ts bounds far below the 32 000 characters a column holds). Workspaces and
  * folders live in the table of the artifacts, each in its own partition, so they need no table of
- * their own (S-40).
+ * their own (S-40). The activity log (S-71) lives there too, one partition per artifact and per
+ * workspace; its row keys sort newest first (domain/activity.ts), so a page is one range query.
  */
 
 type Entity = Record<string, unknown>;
@@ -28,6 +35,9 @@ const TABLES = {
 } as const;
 
 const PARTITION = { artifacts: 'artifact', workspaces: 'workspace', folders: 'folder', grants: 'grant', tickets: 'ticket' } as const;
+/** Earlier files (S-73) live in the table of the artifacts, one entity per file, like workspaces and folders. */
+const EARLIER_PARTITION = 'earlierFile';
+const earlierBlob = (artifactId: string, id: string) => `${artifactId}/earlier/${id}`;
 export const FILES_CONTAINER = 'artifacts';
 
 function text(entity: Entity, key: string): string {
@@ -55,7 +65,38 @@ function toVariant(value: unknown): ArtifactVariant | undefined {
   };
   // Records written before the check at upload existed carry no report: not inspected.
   const inspection = inspectionFromRecord(item.inspection);
-  return inspection ? { ...variant, inspection } : variant;
+  const restoredAt = text(item, 'restoredAt');
+  const restored = restoredAt === '' ? variant : { ...variant, restoredAt, restoredBy: text(item, 'restoredBy') };
+  return inspection ? { ...restored, inspection } : restored;
+}
+
+function storedInspection(json: string) {
+  if (json === '') return undefined;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return inspectionFromRecord(parsed);
+  } catch {
+    return undefined;
+  }
+}
+
+function toEarlierFile(entity: TableEntityResult<Entity>): EarlierFile | undefined {
+  const key = parseVariant(text(entity, 'variant'));
+  if (!key) return undefined;
+  const entry: EarlierFile = {
+    id: entity.rowKey ?? '',
+    artifactId: text(entity, 'artifactId'),
+    key,
+    fileName: text(entity, 'fileName'),
+    contentType: text(entity, 'contentType'),
+    sizeBytes: typeof entity.sizeBytes === 'number' ? entity.sizeBytes : 0,
+    uploadedAt: text(entity, 'uploadedAt'),
+    uploadedBy: text(entity, 'uploadedBy'),
+    replacedAt: text(entity, 'replacedAt'),
+    replacedBy: text(entity, 'replacedBy'),
+  };
+  const inspection = storedInspection(text(entity, 'inspectionJson'));
+  return inspection ? { ...entry, inspection } : entry;
 }
 
 function toVariants(json: string): ArtifactVariant[] {
@@ -110,6 +151,7 @@ function toWorkspace(entity: TableEntityResult<Entity>): Workspace {
     id: entity.rowKey ?? '',
     name: text(entity, 'name'),
     members: toMembers(text(entity, 'membersJson')),
+    defaultExpiry: parseDefaultExpiry(text(entity, 'defaultExpiry')),
     createdAt: text(entity, 'createdAt'),
     createdBy: text(entity, 'createdBy'),
     updatedAt: text(entity, 'updatedAt'),
@@ -160,6 +202,34 @@ function toInvitation(entity: TableEntityResult<Entity>): Invitation {
     email: text(entity, 'email'),
     sentAt: text(entity, 'sentAt'),
     sentBy: text(entity, 'sentBy'),
+  };
+}
+
+/** Partition of one activity log in the table of the artifacts; never collides with the fixed partitions. */
+function activityPartition(scope: ActivityScope): string {
+  return `activity-${scope.type}-${scope.id}`;
+}
+
+function toDetail(json: string): ActivityEvent['detail'] {
+  try {
+    return cleanDetail(JSON.parse(json));
+  } catch {
+    return {};
+  }
+}
+
+/** Rows with a kind this version does not know (written by a newer one) are left out. */
+function toActivity(entity: TableEntityResult<Entity>): ActivityEvent | undefined {
+  const kind = text(entity, 'kind');
+  if (!isActivityKind(kind)) return undefined;
+  return {
+    id: text(entity, 'eventId'),
+    at: text(entity, 'at'),
+    actor: text(entity, 'actor'),
+    kind,
+    artifactId: optional(entity, 'artifactId'),
+    workspaceId: optional(entity, 'workspaceId'),
+    detail: toDetail(text(entity, 'detailJson')),
   };
 }
 
@@ -231,9 +301,14 @@ export class AzureStore implements ShareStore {
     }, 'Replace');
   }
 
-  private async remove(partition: string, id: string) {
+  private remove(partition: string, id: string) {
+    return this.removeFrom(this.tables.artifacts, partition, id);
+  }
+
+  /** Deletes one entity; one that is already gone counts as done. */
+  private async removeFrom(table: TableClient, partition: string, id: string) {
     try {
-      await this.tables.artifacts.deleteEntity(partition, id);
+      await table.deleteEntity(partition, id);
     } catch (error) {
       if (!isNotFound(error)) throw error;
     }
@@ -251,9 +326,10 @@ export class AzureStore implements ShareStore {
   }
 
   async putWorkspace(workspace: Workspace) {
-    const { id, members, ...rest } = workspace;
+    const { id, members, defaultExpiry, ...rest } = workspace;
     await this.tables.artifacts.upsertEntity({
       partitionKey: PARTITION.workspaces, rowKey: id, ...rest, membersJson: JSON.stringify(members),
+      defaultExpiry: storedDefaultExpiry(defaultExpiry),
     }, 'Replace');
   }
 
@@ -316,6 +392,8 @@ export class AzureStore implements ShareStore {
     }, 'Replace');
   }
 
+  async deleteGrant(id: string) { await this.removeFrom(this.tables.grants, PARTITION.grants, id); }
+
   async addView(view: ViewEvent) {
     await this.tables.views.createEntity({
       partitionKey: view.artifactId, rowKey: view.id, grantId: view.grantId, variant: view.variant, email: view.email, at: view.at,
@@ -353,6 +431,51 @@ export class AzureStore implements ShareStore {
     return collect(this.tables.invitations.listEntities<Entity>(), toInvitation);
   }
 
+  async deleteInvitationsByGrant(artifactId: string, grantId: string) {
+    await this.deleteAll(this.tables.invitations, odata`PartitionKey eq ${artifactId} and grantId eq ${grantId}`);
+  }
+
+  async addActivity(event: ActivityEvent) {
+    const scope = scopeOf(event);
+    if (!scope) return;
+    await this.tables.artifacts.createEntity({
+      partitionKey: activityPartition(scope),
+      rowKey: activityKey(event),
+      eventId: event.id,
+      at: event.at,
+      actor: event.actor,
+      kind: event.kind,
+      artifactId: event.artifactId ?? '',
+      workspaceId: event.workspaceId ?? '',
+      detailJson: JSON.stringify(cleanDetail(event.detail)),
+    });
+  }
+
+  /** Reads limit + 1 rows after the continuation: the extra one only tells whether more exist. */
+  async listActivity(scope: ActivityScope, page: ActivityPageRequest): Promise<ActivityPage> {
+    const partition = activityPartition(scope);
+    const limit = clampLimit(page.limit);
+    const filter = page.after === undefined
+      ? odata`PartitionKey eq ${partition}`
+      : odata`PartitionKey eq ${partition} and RowKey gt ${page.after}`;
+    const rows: { key: string; event: ActivityEvent }[] = [];
+    const chunks = this.tables.artifacts.listEntities<Entity>({ queryOptions: { filter } }).byPage({ maxPageSize: limit + 1 });
+    for await (const chunk of chunks) {
+      for (const entity of chunk) {
+        const event = toActivity(entity);
+        if (event) rows.push({ key: entity.rowKey ?? '', event });
+      }
+      if (rows.length > limit) break;
+    }
+    const items = rows.slice(0, limit);
+    const last = items[items.length - 1];
+    return { items: items.map((row) => row.event), next: rows.length > limit && last ? last.key : null };
+  }
+
+  async deleteActivity(scope: ActivityScope) {
+    await this.deleteAll(this.tables.artifacts, odata`PartitionKey eq ${activityPartition(scope)}`);
+  }
+
   async putTicket(ticket: ContentTicket) {
     await this.tables.tickets.createEntity({
       partitionKey: PARTITION.tickets,
@@ -363,6 +486,7 @@ export class AzureStore implements ShareStore {
       email: ticket.email,
       expiresAt: ticket.expiresAt,
       firstUsedAt: ticket.firstUsedAt ?? '',
+      earlierFileId: ticket.earlierFileId ?? '',
     });
   }
 
@@ -372,7 +496,7 @@ export class AzureStore implements ShareStore {
     const purpose = text(entity, 'purpose');
     const variant = parseVariant(text(entity, 'variant'));
     if ((purpose !== 'view' && purpose !== 'preview') || !variant) return undefined;
-    return {
+    const ticket: ContentTicket = {
       token,
       artifactId: text(entity, 'artifactId'),
       purpose,
@@ -381,6 +505,8 @@ export class AzureStore implements ShareStore {
       expiresAt: text(entity, 'expiresAt'),
       firstUsedAt: optional(entity, 'firstUsedAt'),
     };
+    const earlierFileId = text(entity, 'earlierFileId');
+    return earlierFileId === '' ? ticket : { ...ticket, earlierFileId };
   }
 
   /**
@@ -451,15 +577,60 @@ export class AzureStore implements ShareStore {
     }
   }
 
+  async listEarlierFiles(artifactId: string) {
+    const found = await collect(this.tables.artifacts.listEntities<Entity>({
+      queryOptions: { filter: odata`PartitionKey eq ${EARLIER_PARTITION} and artifactId eq ${artifactId}` },
+    }), toEarlierFile);
+    return found.filter((entry): entry is EarlierFile => entry !== undefined);
+  }
+
+  async getEarlierFile(artifactId: string, id: string) {
+    const entity = await this.get(this.tables.artifacts, EARLIER_PARTITION, id);
+    const entry = entity ? toEarlierFile(entity) : undefined;
+    return entry?.artifactId === artifactId ? entry : undefined;
+  }
+
+  async getEarlierFileContent(artifactId: string, id: string) { return this.download(earlierBlob(artifactId, id)); }
+
+  /** The file first: a record without its file could not be restored, a file without record goes with the artifact. */
+  async putEarlierFile(entry: EarlierFile, file: StoredFile) {
+    await this.container.getBlockBlobClient(earlierBlob(entry.artifactId, entry.id)).uploadData(file.body, {
+      blobHTTPHeaders: { blobContentType: file.contentType },
+    });
+    const { id, key, inspection, ...rest } = entry;
+    await this.tables.artifacts.upsertEntity({
+      partitionKey: EARLIER_PARTITION, rowKey: id, ...rest, variant: key, inspectionJson: inspection ? JSON.stringify(inspection) : '',
+    }, 'Replace');
+  }
+
+  /** The record, then the blob and every blob version of it, as in deleteFiles. */
+  async deleteEarlierFile(artifactId: string, id: string) {
+    if (await this.getEarlierFile(artifactId, id)) await this.remove(EARLIER_PARTITION, id);
+    const name = earlierBlob(artifactId, id);
+    await this.container.getBlobClient(name).deleteIfExists();
+    for await (const blob of this.container.listBlobsFlat({ prefix: name, includeVersions: true })) {
+      if (blob.name !== name || !blob.versionId) continue;
+      await this.container.getBlobClient(name).withVersion(blob.versionId).deleteIfExists();
+    }
+  }
+
+  async deleteEarlierFilesByArtifact(artifactId: string) {
+    await this.deleteAll(this.tables.artifacts, odata`PartitionKey eq ${EARLIER_PARTITION} and artifactId eq ${artifactId}`);
+  }
+
   async putFile(artifactId: string, variant: VariantKey, file: StoredFile) {
-    // Blob versioning (infra/main.bicep) keeps every earlier upload retrievable.
+    // Blob versioning (infra/main.bicep) stays a safety net below the history of earlier files (S-73).
     await this.container.getBlockBlobClient(`${artifactId}/${variant}`).uploadData(file.body, {
       blobHTTPHeaders: { blobContentType: file.contentType },
     });
   }
 
   async getFile(artifactId: string, variant: VariantKey): Promise<StoredFile | undefined> {
-    const blob = this.container.getBlockBlobClient(`${artifactId}/${variant}`);
+    return this.download(`${artifactId}/${variant}`);
+  }
+
+  private async download(name: string): Promise<StoredFile | undefined> {
+    const blob = this.container.getBlockBlobClient(name);
     try {
       const buffer = await blob.downloadToBuffer();
       const properties = await blob.getProperties();

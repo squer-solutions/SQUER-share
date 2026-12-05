@@ -1,5 +1,5 @@
 import { app, type HttpRequest } from '@azure/functions';
-import { createFolder, id, member, place, updateFolder, workspaceName } from '../contracts/schemas.js';
+import { createFolder, id, member, place, updateFolder, updateWorkspace, workspaceName } from '../contracts/schemas.js';
 import { ShareError } from '../domain/errors.js';
 import { deps } from '../platform/deps.js';
 import { INTERNAL, json, readJson, withRole } from '../platform/http.js';
@@ -34,8 +34,12 @@ app.http('manageWorkspace', {
       await workspaces.deleteWorkspace(deps(), principal, workspaceId);
       return json(200, { deleted: true });
     }
-    const input = await readJson(request, workspaceName);
-    return json(200, await workspaces.renameWorkspace(deps(), principal, workspaceId, input.name));
+    const input = await readJson(request, updateWorkspace);
+    let workspace = input.name === undefined ? undefined : await workspaces.renameWorkspace(deps(), principal, workspaceId, input.name);
+    if (input.defaultExpiry !== undefined) {
+      workspace = await workspaces.setWorkspaceDefaultExpiry(deps(), principal, workspaceId, input.defaultExpiry);
+    }
+    return json(200, workspace);
   }),
 });
 

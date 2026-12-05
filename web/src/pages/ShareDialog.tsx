@@ -52,7 +52,7 @@ export function ShareDialog({ details, senderEmail, admin, onChanged, onCopyLink
         {tab === 'external' && (
           <section className="stack">
             <p className="small muted">{t('shareExternalHint')}</p>
-            {access.share ? <InviteForm onInvite={setInviting} /> : <p className="small muted">{t('inviteNoRight')}</p>}
+            {access.share ? <InviteForm onInvite={setInviting} {...(place.workspace ? { workspace: place.workspace } : {})} /> : <p className="small muted">{t('inviteNoRight')}</p>}
             <h2>{t('grantsTitle')}</h2>
             <GrantsTable artifactId={artifact.id} grants={details.grants} canShare={access.share} onChanged={onChanged} onInvite={setInviting} />
           </section>

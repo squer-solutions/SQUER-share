@@ -117,6 +117,15 @@ tr.sub td { background: var(--surface-2); }
 .slot.filled { border-style: solid; background: var(--surface); }
 .slot-file { overflow-wrap: anywhere; }
 
+/* Earlier files of a version (S-73): a compact list that opens below the slot */
+.earlier > summary { cursor: pointer; }
+.earlier ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: grid; gap: var(--space-2); }
+.earlier li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line); }
+.earlier-file { flex: 1 1 12rem; min-width: 0; display: grid; }
+.earlier-name { font-size: 13px; overflow-wrap: anywhere; }
+.dialog .panel.earlier-preview { width: min(1100px, 100%); height: 100%; display: flex; flex-direction: column; gap: var(--space-2); }
+.earlier-preview .panel-head .spacer { flex: 1; }
+
 /* Inspection report of a version: green, yellow, red; opens to the list of findings */
 .inspect > summary { cursor: pointer; list-style-position: outside; margin-left: 1em; }
 .inspect > summary .small { margin-left: var(--space-1); }
@@ -212,8 +221,11 @@ table.users tr:last-child > td { border-bottom: 0; }
 table.users tr.person:hover > td { background: var(--surface-2); }
 table.users tr.person.on > td { background: var(--accent-soft); }
 table.users tr.sub > td { padding: var(--space-3) 14px var(--space-4); }
-.person-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* The cell stays a table cell (a flex cell loses its row height and breaks addresses early); the content is laid out inside. */
+.person-inner { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .person-name { display: grid; min-width: 0; }
+/* Addresses keep their column as wide as they are; they break inside a word only where the row is a card (narrow screens). */
+.person-name .textlink { overflow-wrap: break-word; }
 .avatar { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: var(--fw-bold); color: #fff; background: #b8457a; }
 .avatar.internal { background: #5b57c9; }
 .menu-cell { width: 1%; text-align: right; }
@@ -243,7 +255,8 @@ table.details select { min-height: 26px; padding: 2px 6px; }
   table.cardable td:empty { display: none; }
   table.users tr.person { position: relative; padding: var(--space-3) 14px; border-bottom: 1px solid var(--line); }
   table.users tr.person > td { padding: 2px 0; }
-  table.users tr.person > td.person-cell { display: flex; padding: 0 40px var(--space-2) 0; }
+  table.users tr.person > td.person-cell { padding: 0 40px var(--space-2) 0; }
+  .person-name .textlink { overflow-wrap: anywhere; }
   table.users tr.person > td.menu-cell { position: absolute; top: var(--space-2); right: var(--space-2); width: auto; padding: 0; }
   table.users tr.person.on, table.users tr.person.on > td { background: var(--accent-soft); }
   table.users tr.sub { padding: 0 14px var(--space-3); border-bottom: 1px solid var(--line); background: var(--surface-2); }
@@ -407,3 +420,30 @@ details.more[open] > summary { margin-bottom: var(--space-3); }
 
 /* Stage 2: the place of an artifact below its title in the details of the user list */
 table.details .sub-t { display: block; }
+
+/* Activity log (S-70): compact list with an icon per entry, in "Aufrufe & Verlauf" and in the workspace dialog */
+.activity { list-style: none; margin: 0; padding: 0; display: grid; }
+.activity li { display: flex; gap: var(--space-3); align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); }
+.activity li:first-child { border-top: 0; }
+.activity-icon { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--surface-2); color: var(--muted); }
+.activity-icon .icon { vertical-align: 0; }
+.activity-text { min-width: 0; display: grid; overflow-wrap: anywhere; font-size: 13px; }
+
+/* Search and pages on the server (S-79 to S-81): scope switch and order in the bar, place of a hit, "Mehr laden" */
+.bar { flex-wrap: wrap; }
+.bar .spacer { flex: 1; }
+.bar select.sort { width: auto; min-height: 30px; padding: 2px 8px; font-size: 13px; }
+.sub-t.hit-place { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-t.hit-place svg { flex: none; }
+.pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
+@media (max-width: 640px) {
+  .bar .search { max-width: none; flex-basis: 100%; }
+  .bar .spacer { display: none; }
+  .sub-t.hit-place { white-space: normal; }
+}
+
+/* "Person löschen" (S-82): confirmation with what goes and what stays, retry in the notice */
+.delete-person-title { overflow-wrap: anywhere; }
+.delete-person-points { margin: 0 0 var(--space-3); padding-left: 1.2em; display: grid; gap: 4px; }
+.notice-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.notice-row > span { flex: 1; min-width: 12em; }

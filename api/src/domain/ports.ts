@@ -1,3 +1,5 @@
+import type { ActivityEvent, ActivityPage, ActivityPageRequest, ActivityScope } from './activity.js';
+import type { EarlierFile } from './fileHistory.js';
 import type { VariantKey } from './variants.js';
 import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from './types.js';
 
@@ -23,6 +25,8 @@ export interface ShareStore {
   listGrantsByEmail(email: string): Promise<Grant[]>;
   putGrant(grant: Grant): Promise<void>;
   listAllGrants(): Promise<Grant[]>;
+  /** Removes one grant for good; only when an admin deletes the external person (S-82). Idempotent. */
+  deleteGrant(id: string): Promise<void>;
 
   addView(view: ViewEvent): Promise<void>;
   listViewsByArtifact(artifactId: string): Promise<ViewEvent[]>;
@@ -31,6 +35,15 @@ export interface ShareStore {
   addInvitation(invitation: Invitation): Promise<void>;
   listInvitationsByArtifact(artifactId: string): Promise<Invitation[]>;
   listAllInvitations(): Promise<Invitation[]>;
+  /** Removes the invitation records of one grant for good (S-82). Idempotent. */
+  deleteInvitationsByGrant(artifactId: string, grantId: string): Promise<void>;
+
+  /** Activity log (S-70), append-only: events are added and read, never changed. */
+  addActivity(event: ActivityEvent): Promise<void>;
+  /** One page of one log, newest first (domain/activity.ts, activityKey). */
+  listActivity(scope: ActivityScope, page: ActivityPageRequest): Promise<ActivityPage>;
+  /** Every event of one log; only when its artifact is deleted for good or its workspace is deleted. */
+  deleteActivity(scope: ActivityScope): Promise<void>;
 
   putTicket(ticket: ContentTicket): Promise<void>;
   getTicket(token: string): Promise<ContentTicket | undefined>;
@@ -53,7 +66,20 @@ export interface ShareStore {
   /** Every file of the artifact, with all earlier blob versions. */
   deleteFiles(artifactId: string): Promise<void>;
 
-  /** Overwrites the file of one variant; blob versioning keeps the earlier one. */
+  /**
+   * Earlier files of the variants (S-73, domain/fileHistory.ts). putEarlierFile stores the copy of the
+   * file and then its record; deleteEarlierFile removes one record and its file for good and is
+   * idempotent. deleteEarlierFilesByArtifact removes the records at the final deletion; the files go
+   * with deleteFiles.
+   */
+  listEarlierFiles(artifactId: string): Promise<EarlierFile[]>;
+  getEarlierFile(artifactId: string, id: string): Promise<EarlierFile | undefined>;
+  getEarlierFileContent(artifactId: string, id: string): Promise<StoredFile | undefined>;
+  putEarlierFile(entry: EarlierFile, file: StoredFile): Promise<void>;
+  deleteEarlierFile(artifactId: string, id: string): Promise<void>;
+  deleteEarlierFilesByArtifact(artifactId: string): Promise<void>;
+
+  /** Overwrites the file of one variant; the services keep the earlier one as an earlier file before (S-73). */
   putFile(artifactId: string, variant: VariantKey, file: StoredFile): Promise<void>;
   getFile(artifactId: string, variant: VariantKey): Promise<StoredFile | undefined>;
 }
@@ -65,6 +91,11 @@ export interface ShareStore {
 export interface GuestDirectory {
   /** Makes sure an account with this e-mail address exists; idempotent. */
   ensureGuest(email: string): Promise<'existing' | 'created'>;
+  /**
+   * Deletes the account of an external person in the External ID tenant (S-82). An address without
+   * an account counts as done ('absent'), so the call is idempotent. Never touches the SQUER tenant.
+   */
+  removeGuest(email: string): Promise<'removed' | 'absent'>;
 }
 
 export interface Clock {

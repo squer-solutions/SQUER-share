@@ -1,13 +1,15 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { formatDate, useI18n } from '../i18n/index.js';
 import { adminApi, peopleApi } from '../lib/api.js';
 import { navigate } from '../lib/router.js';
 import { usersPath, type UserFilter } from '../lib/routes.js';
-import type { BulkResult, ExternalAccess, Me, UserKind, UserPerson } from '../lib/types.js';
+import { PAGE_SIZE, reloadSize, useDebounced } from '../lib/search.js';
+import { isAdmin, type BulkResult, type ExternalAccess, type Me, type UserKind, type UserPerson, type UsersPage } from '../lib/types.js';
 import {
-  changeable, countUsers, domainOf, extendable, filterUsers, initials, removable, revocable, shortName, userKey, type StatusFilter,
+  changeable, domainOf, extendable, initials, removable, revocable, shortName, userKey, type StatusFilter,
 } from '../lib/users.js';
 import { localized } from '../lib/variants.js';
+import { DeletePersonDialog } from './DeletePersonDialog.js';
 import { ExpiryDialog, InviteUserDialog, ReinviteDialog } from './UserDialogs.js';
 import { UserDetails } from './UserDetails.js';
 import { UserMenu, type MenuEntry } from './UserMenu.js';
@@ -15,34 +17,79 @@ import { UserMenu, type MenuEntry } from './UserMenu.js';
 const KINDS: readonly UserFilter[] = ['all', 'external', 'internal'];
 const STATUSES: readonly StatusFilter[] = ['active', 'expired', 'revoked'];
 
+/** The people loaded so far, with the request they answer. */
+interface Loaded extends UsersPage {
+  key: string;
+}
+
 type Dialog =
   | { type: 'invite'; kind: UserKind; email?: string; excluded?: string[] }
   | { type: 'reinvite'; person: UserPerson }
-  | { type: 'expiry'; person: UserPerson; grant?: ExternalAccess };
+  | { type: 'expiry'; person: UserPerson; grant?: ExternalAccess }
+  | { type: 'delete'; person: UserPerson };
+
+interface Notice {
+  text: string;
+  ok: boolean;
+  /** Address whose account could not be deleted; the notice offers to try again. */
+  retryDelete?: string;
+}
 
 /**
  * Everybody with access, externals and colleagues in one list. The API sends only people of
  * artifacts the signed-in person may see, each with only those artifacts; the menu offers only what
- * the person may do there, and the API checks every action again.
+ * the person may do there, and the API checks every action again. Search, kind, status and pages
+ * are the API's work as well (S-81): the field asks it when typing pauses, "Mehr laden" fetches the
+ * next people.
  */
 export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
   const { t, language } = useI18n();
-  const [items, setItems] = useState<UserPerson[] | null>(null);
+  const [page, setPage] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
+  const [more, setMore] = useState<'idle' | 'loading' | 'failed'>('idle');
+  const [version, setVersion] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
-  const load = useCallback(() => {
-    adminApi.users().then((next) => { setItems(next); setFailed(false); }, () => setFailed(true));
-  }, []);
-  useEffect(load, [load]);
+  const text = useDebounced(search.trim());
+  const key = JSON.stringify([kind, text, status]);
+  const loaded = page?.key === key ? page : null;
+  const shown = loaded?.items ?? [];
+  const filtered = text !== '' || status !== null || kind !== 'all';
+  // The numbers of the switch stay while the next answer is on its way.
+  const counts = page?.counts ?? { all: 0, external: 0, internal: 0 };
+  const latest = useRef({ rows: 0 });
+  latest.current = { rows: shown.length };
 
-  const counts = countUsers(items ?? []);
-  const shown = filterUsers(items ?? [], { kind, search, status });
+  const load = useCallback(() => setVersion((count) => count + 1), []);
+  useEffect(() => {
+    let current = true;
+    setFailed(false);
+    setMore('idle');
+    // After a change the people shown are loaded again, as many as there were.
+    adminApi.usersPage({ q: text, kind, status: status ?? undefined, limit: reloadSize(latest.current.rows) })
+      .then((data) => { if (current) setPage({ ...data, key }); }, () => { if (current) setFailed(true); });
+    return () => { current = false; };
+    // The key describes kind, search text and status completely.
+  }, [key, version]);
+
+  async function loadMore(from: Loaded) {
+    if (from.nextCursor === null) return;
+    setMore('loading');
+    try {
+      const next = await adminApi.usersPage({ q: text, kind, status: status ?? undefined, limit: PAGE_SIZE, cursor: from.nextCursor });
+      // Dropped when the list was loaded anew in the meantime.
+      setPage((now) => (now === from ? { ...next, items: [...from.items, ...next.items], key: from.key } : now));
+      setMore('idle');
+    } catch {
+      setMore('failed');
+    }
+  }
+
   const fail = () => setNotice({ text: t('error'), ok: false });
 
   /** Runs an action on all artifacts of a person and says how many were changed and how many were not allowed. */
@@ -87,6 +134,26 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
     await bulk(() => peopleApi.changeExpiry(person.email, expiresAt), (result) => t('usersDone_expiry', { count: result.changed }));
   }
 
+  /**
+   * Deletes an external person for good (admins only, S-82). The grants go first; when the account
+   * could not be deleted afterwards, the person is gone from the list all the same, so the notice
+   * keeps the address and offers to try again.
+   */
+  async function deletePerson(email: string) {
+    try {
+      const result = await peopleApi.deletePerson(email);
+      if (result.account === 'failed') {
+        setNotice({ text: t('usersDeleteAccountFailed', { email, count: result.removedGrants }), ok: false, retryDelete: email });
+      } else {
+        setNotice({ text: t(result.account === 'removed' ? 'usersDone_deleted' : 'usersDone_deletedNoAccount', { email, count: result.removedGrants }), ok: true });
+      }
+      load();
+    } catch {
+      fail();
+    }
+    setDialog(null);
+  }
+
   function entries(person: UserPerson): MenuEntry[] {
     const key = userKey(person);
     const list: MenuEntry[] = [
@@ -114,6 +181,7 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
     if (revocable(person).length > 0) {
       list.push({ label: t('usersMenuRevokeAll', { count: revocable(person).length }), danger: true, run: () => revokeAll(person) });
     }
+    if (isAdmin(me)) list.push({ label: t('usersMenuDelete'), danger: true, run: () => setDialog({ type: 'delete', person }) });
     return list;
   }
 
@@ -133,7 +201,14 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
         <button className="fab" title={t('extInvite')} aria-label={t('extInvite')}
           onClick={() => setDialog({ type: 'invite', kind: kind === 'internal' ? 'internal' : 'external' })}>+</button>
       </div>
-      {notice && <p className={notice.ok ? 'notice' : 'warnbox'} role="status">{notice.text}</p>}
+      {notice && (
+        <p className={`${notice.ok ? 'notice' : 'warnbox'} notice-row`} role="status">
+          <span>{notice.text}</span>
+          {notice.retryDelete !== undefined && (
+            <button type="button" className="btn" onClick={() => { void deletePerson(notice.retryDelete ?? ''); }}>{t('usersDeleteRetry')}</button>
+          )}
+        </p>
+      )}
       <section className="panel flush">
         <div className="listbar">
           <span className="seg">
@@ -154,10 +229,9 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
           </span>
         </div>
         {failed && <p className="error pad">{t('error')}</p>}
-        {!failed && !items && <p className="muted pad">{t('loading')}</p>}
-        {items?.length === 0 && <p className="muted pad">{t('usersEmpty')}</p>}
-        {items && items.length > 0 && shown.length === 0 && <p className="muted pad">{t('usersNoMatch')}</p>}
-        {shown.length > 0 && (
+        {!failed && !loaded && <p className="muted pad">{t(text === '' ? 'loading' : 'searchLoading')}</p>}
+        {!failed && loaded?.total === 0 && <p className="muted pad">{t(filtered ? 'usersNoMatch' : 'usersEmpty')}</p>}
+        {!failed && shown.length > 0 && (
           <table className="cardable users">
             <thead>
               <tr>
@@ -172,12 +246,14 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
                   <Fragment key={key}>
                     <tr className={open === key ? 'person on' : 'person'}>
                       <td className="person-cell">
-                        <span className={`avatar ${person.kind}`} aria-hidden="true">{initials(person.email)}</span>
-                        <span className="person-name">
-                          <button className="textlink strong" onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}>
-                            {person.email}
-                          </button>
-                          {person.kind === 'external' && <span className="small muted">{domainOf(person.email)}</span>}
+                        <span className="person-inner">
+                          <span className={`avatar ${person.kind}`} aria-hidden="true">{initials(person.email)}</span>
+                          <span className="person-name">
+                            <button className="textlink strong" onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}>
+                              {person.email}
+                            </button>
+                            {person.kind === 'external' && <span className="small muted">{domainOf(person.email)}</span>}
+                          </span>
                         </span>
                       </td>
                       <td data-label={t('usersColType')}><span className={`pill ${person.kind}`}>{t(`usersType_${person.kind}`)}</span></td>
@@ -208,6 +284,15 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
             </tbody>
           </table>
         )}
+        {!failed && loaded && loaded.nextCursor !== null && (
+          <div className="pager">
+            <span className="small muted">{t('listShown', { shown: shown.length, total: loaded.total })}</span>
+            <button type="button" className="btn" disabled={more === 'loading'} onClick={() => { void loadMore(loaded); }}>
+              {t(more === 'loading' ? 'loading' : 'listMore')}
+            </button>
+            {more === 'failed' && <span className="error small" role="alert">{t('error')}</span>}
+          </div>
+        )}
       </section>
       {dialog?.type === 'invite' && (
         <InviteUserDialog kind={dialog.kind} email={dialog.email} excluded={dialog.excluded} senderEmail={me.email}
@@ -217,6 +302,9 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
       {dialog?.type === 'reinvite' && (
         <ReinviteDialog person={dialog.person} senderEmail={me.email} onCancel={() => setDialog(null)}
           onDone={(text, ok) => { setDialog(null); setNotice({ text, ok }); load(); }} />
+      )}
+      {dialog?.type === 'delete' && (
+        <DeletePersonDialog person={dialog.person} onCancel={() => setDialog(null)} onDelete={() => deletePerson(dialog.person.email)} />
       )}
       {dialog?.type === 'expiry' && (
         <ExpiryDialog

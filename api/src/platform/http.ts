@@ -35,6 +35,13 @@ export async function readJson<T>(request: HttpRequest, schema: z.ZodType<T>, ma
   return result.data;
 }
 
+/** Reads the query parameters a schema names; unknown ones are ignored, wrong ones are invalid. */
+export function readQuery<T>(request: HttpRequest, schema: z.ZodType<T>): T {
+  const result = schema.safeParse(Object.fromEntries(request.query.entries()));
+  if (!result.success) throw new ShareError('invalid', 'query does not match the schema');
+  return result.data;
+}
+
 /** Both internal roles; what each may do with an artifact decides domain/access.ts. */
 export const INTERNAL: readonly Role[] = ['share_admin', 'employee'];
 

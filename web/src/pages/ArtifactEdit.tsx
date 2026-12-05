@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react';
-import { useI18n } from '../i18n/index.js';
+import { useEffect, useState, type FormEvent } from 'react';
+import { formatDateTime, useI18n } from '../i18n/index.js';
 import { adminApi } from '../lib/api.js';
 import { navigate } from '../lib/router.js';
 import { previewPath } from '../lib/routes.js';
-import type { Artifact, VariantKey } from '../lib/types.js';
+import type { Artifact, EarlierFile, VariantKey } from '../lib/types.js';
 import { ACCEPT, deviceOf, languageOf, variantFromFileName } from '../lib/variants.js';
+import { EarlierFileDialog } from './EarlierFiles.js';
 import { worstVerdict } from './InspectionReport.js';
 import { VariantSlots } from './VariantSlots.js';
 
@@ -19,8 +20,17 @@ interface Props {
  * and its title and description. Needs the right "edit".
  */
 export function ArtifactEdit({ artifact, onChanged, onNotice }: Props) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { id } = artifact;
+  const [earlier, setEarlier] = useState<readonly EarlierFile[]>([]);
+  const [viewing, setViewing] = useState<EarlierFile | null>(null);
+
+  // The earlier files change with every upload, removal and restore, i.e. whenever the artifact does.
+  useEffect(() => {
+    let current = true;
+    adminApi.fileHistory(id).then((items) => { if (current) setEarlier(items); }, () => { if (current) setEarlier([]); });
+    return () => { current = false; };
+  }, [id, artifact.updatedAt]);
   const [texts, setTexts] = useState({
     title: artifact.title, description: artifact.description, titleEn: artifact.titleEn, descriptionEn: artifact.descriptionEn,
   });
@@ -63,6 +73,21 @@ export function ArtifactEdit({ artifact, onChanged, onNotice }: Props) {
     onChanged();
   }
 
+  /** Makes an earlier file the current one again, after a confirmation that says what recipients will see. */
+  async function restoreEarlier(entry: EarlierFile) {
+    const question = t('earlierRestoreConfirm', {
+      file: entry.fileName, date: formatDateTime(language, entry.uploadedAt), variant: variantName(entry.key),
+    });
+    if (!window.confirm(question)) return;
+    try {
+      await adminApi.restoreEarlierFile(id, entry.id);
+      onNotice({ text: t('earlierRestored', { file: entry.fileName, variant: variantName(entry.key) }), ok: true });
+    } catch {
+      onNotice({ text: t('error'), ok: false });
+    }
+    onChanged();
+  }
+
   /** Uploads the files of a Claude export at once; the version comes from each file name. */
   async function uploadExport(files: readonly File[]) {
     const done: VariantKey[] = [];
@@ -91,7 +116,8 @@ export function ArtifactEdit({ artifact, onChanged, onNotice }: Props) {
       <section className="panel">
         <div className="panel-head"><h2>{t('detailVariants')}</h2></div>
         <p className="small muted">{t('detailVariantsHint')}</p>
-        <VariantSlots artifact={artifact} onUpload={upload} onPreview={(key) => navigate(previewPath(id, key))} onRemove={remove} canEdit fresh={fresh} />
+        <VariantSlots artifact={artifact} onUpload={upload} onPreview={(key) => navigate(previewPath(id, key))} onRemove={remove} canEdit fresh={fresh}
+          earlier={earlier} onViewEarlier={setViewing} onRestoreEarlier={(entry) => { void restoreEarlier(entry); }} />
         <div className="row">
           <label className="btn primary">
             {t('detailExport')}
@@ -101,6 +127,8 @@ export function ArtifactEdit({ artifact, onChanged, onNotice }: Props) {
           <span className="small muted">{t('detailExportHint')}</span>
         </div>
       </section>
+
+      {viewing && <EarlierFileDialog artifactId={id} entry={viewing} onClose={() => setViewing(null)} />}
 
       <form className="panel" onSubmit={save}>
         <div className="panel-head"><h2>{t('detailTexts')}</h2></div>

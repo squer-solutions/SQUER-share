@@ -51,6 +51,9 @@ export interface ArtifactVariant {
   uploadedBy: string;
   /** Missing on files uploaded before the check existed: not inspected. */
   inspection?: Inspection;
+  /** Set when this file came back from the history (domain/fileHistory.ts); uploadedAt stays its upload. */
+  restoredAt?: string;
+  restoredBy?: string;
 }
 
 /**
@@ -109,11 +112,19 @@ export interface Workspace {
   id: string;
   name: string;
   members: ArtifactMember[];
+  /** Preselected expiry of new external grants for artifacts in this workspace (S-76). */
+  defaultExpiry: DefaultExpiry;
   createdAt: string;
   createdBy: string;
   updatedAt: string;
   updatedBy: string;
 }
+
+/**
+ * Default expiry of external grants: a number of days from the moment of sharing, "unlimited"
+ * (no expiry), or null for "not set", which means the global standard (domain/expiry.ts).
+ */
+export type DefaultExpiry = number | 'unlimited' | null;
 
 /** A folder of a workspace; parentId null is the top level. */
 export interface Folder {
@@ -171,6 +182,11 @@ export interface ContentTicket {
   expiresAt: string;
   /** Time of the first delivery; null while unused. */
   firstUsedAt: string | null;
+  /**
+   * Set on a preview ticket for an earlier file (domain/fileHistory.ts): the content host delivers
+   * that file instead of the current one. Never set on a ticket for a guest.
+   */
+  earlierFileId?: string;
 }
 
 export interface StoredFile {

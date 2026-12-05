@@ -1,7 +1,8 @@
 import { useI18n, formatDateTime } from '../i18n/index.js';
-import type { Artifact, VariantKey } from '../lib/types.js';
+import type { Artifact, EarlierFile, VariantKey } from '../lib/types.js';
 import { deviceOf, formatSize, languageOf, VARIANT_KEYS } from '../lib/variants.js';
 import { ACCEPT } from './AdminList.js';
+import { EarlierFiles } from './EarlierFiles.js';
 import { InspectionReport } from './InspectionReport.js';
 
 interface Props {
@@ -13,10 +14,14 @@ interface Props {
   canEdit: boolean;
   /** Versions uploaded just now: their report is shown opened. */
   fresh: readonly VariantKey[];
+  /** Earlier files of all versions (S-73); shown per version, also for one whose file was removed. */
+  earlier?: readonly EarlierFile[];
+  onViewEarlier?(entry: EarlierFile): void;
+  onRestoreEarlier?(entry: EarlierFile): void;
 }
 
 /** The four versions of an artifact: German and English, each for desktop and phone. */
-export function VariantSlots({ artifact, onUpload, onPreview, onRemove, canEdit, fresh }: Props) {
+export function VariantSlots({ artifact, onUpload, onPreview, onRemove, canEdit, fresh, earlier = [], onViewEarlier, onRestoreEarlier }: Props) {
   const { t, language } = useI18n();
   return (
     <div className="variants">
@@ -32,6 +37,11 @@ export function VariantSlots({ artifact, onUpload, onPreview, onRemove, canEdit,
                 <span className="small muted">
                   {t('detailUploaded', { size: formatSize(variant.sizeBytes), date: formatDateTime(language, variant.uploadedAt), by: variant.uploadedBy })}
                 </span>
+                {variant.restoredAt && (
+                  <span className="small muted">
+                    {t('earlierRestoredInfo', { date: formatDateTime(language, variant.restoredAt), by: variant.restoredBy ?? '' })}
+                  </span>
+                )}
                 <InspectionReport key={variant.uploadedAt} inspection={variant.inspection} open={fresh.includes(key)} />
               </>
             ) : <span className="small muted">{t('detailEmptySlot')}</span>}
@@ -51,6 +61,9 @@ export function VariantSlots({ artifact, onUpload, onPreview, onRemove, canEdit,
                 </button>
               )}
             </div>
+            {canEdit && onViewEarlier && onRestoreEarlier && (
+              <EarlierFiles items={earlier.filter((entry) => entry.key === key)} onView={onViewEarlier} onRestore={onRestoreEarlier} />
+            )}
           </div>
         );
       })}

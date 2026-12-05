@@ -165,7 +165,7 @@ describe('routes of the user page', () => {
   it('keeps guests and unauthenticated callers out of every route', async () => {
     await import('../src/functions/people.js');
     expect([...routes.values()].map((item) => item.route).sort()).toEqual([
-      'manage/overview/users', 'manage/people/expiry', 'manage/people/extend', 'manage/people/remove-member', 'manage/people/revoke',
+      'manage/overview/users', 'manage/people/delete', 'manage/people/expiry', 'manage/people/extend', 'manage/people/remove-member', 'manage/people/revoke',
     ]);
     for (const { handler } of routes.values()) {
       const call = handler as Handler;

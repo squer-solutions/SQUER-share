@@ -1,3 +1,5 @@
+import { pageOf, scopeOf, type ActivityEvent, type ActivityPageRequest, type ActivityScope } from '../domain/activity.js';
+import type { EarlierFile } from '../domain/fileHistory.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from '../domain/types.js';
@@ -22,6 +24,7 @@ export class MemoryStore implements ShareStore {
   private views: ViewEvent[] = [];
   private invitations: Invitation[] = [];
   private readonly tickets = new Map<string, ContentTicket>();
+  private activity: ActivityEvent[] = [];
   private readonly files = new Map<string, StoredFile>();
 
   async getArtifact(id: string) { const found = this.artifacts.get(id); return found && read(found); }
@@ -49,6 +52,7 @@ export class MemoryStore implements ShareStore {
   }
   async listAllGrants() { return [...this.grants.values()]; }
   async putGrant(grant: Grant) { this.grants.set(grant.id, { ...grant }); }
+  async deleteGrant(id: string) { this.grants.delete(id); }
 
   async addView(view: ViewEvent) { this.views.push({ ...view }); }
   async listViewsByArtifact(artifactId: string) { return this.views.filter((view) => view.artifactId === artifactId); }
@@ -59,6 +63,19 @@ export class MemoryStore implements ShareStore {
     return this.invitations.filter((item) => item.artifactId === artifactId);
   }
   async listAllInvitations() { return [...this.invitations]; }
+  async deleteInvitationsByGrant(artifactId: string, grantId: string) {
+    this.invitations = this.invitations.filter((item) => item.artifactId !== artifactId || item.grantId !== grantId);
+  }
+
+  private inScope(event: ActivityEvent, scope: ActivityScope): boolean {
+    const own = scopeOf(event);
+    return own?.type === scope.type && own.id === scope.id;
+  }
+  async addActivity(event: ActivityEvent) { if (scopeOf(event)) this.activity.push(structuredClone(event)); }
+  async listActivity(scope: ActivityScope, page: ActivityPageRequest) {
+    return structuredClone(pageOf(this.activity.filter((event) => this.inScope(event, scope)), page));
+  }
+  async deleteActivity(scope: ActivityScope) { this.activity = this.activity.filter((event) => !this.inScope(event, scope)); }
 
   async putTicket(ticket: ContentTicket) { this.tickets.set(ticket.token, { ...ticket }); }
   async getTicket(token: string) { const found = this.tickets.get(token); return found && { ...found }; }
@@ -83,6 +100,28 @@ export class MemoryStore implements ShareStore {
   }
   async deleteFiles(artifactId: string) {
     for (const key of [...this.files.keys()]) if (key.startsWith(`${artifactId}/`)) this.files.delete(key);
+  }
+
+  private readonly earlierFiles = new Map<string, EarlierFile>();
+
+  async listEarlierFiles(artifactId: string) {
+    return [...this.earlierFiles.values()].filter((entry) => entry.artifactId === artifactId).map((entry) => structuredClone(entry));
+  }
+  async getEarlierFile(artifactId: string, id: string) {
+    const found = this.earlierFiles.get(id);
+    return found?.artifactId === artifactId ? structuredClone(found) : undefined;
+  }
+  async getEarlierFileContent(artifactId: string, id: string) { return this.files.get(`${artifactId}/earlier/${id}`); }
+  async putEarlierFile(entry: EarlierFile, file: StoredFile) {
+    this.files.set(`${entry.artifactId}/earlier/${entry.id}`, file);
+    this.earlierFiles.set(entry.id, structuredClone(entry));
+  }
+  async deleteEarlierFile(artifactId: string, id: string) {
+    if (this.earlierFiles.get(id)?.artifactId === artifactId) this.earlierFiles.delete(id);
+    this.files.delete(`${artifactId}/earlier/${id}`);
+  }
+  async deleteEarlierFilesByArtifact(artifactId: string) {
+    for (const entry of [...this.earlierFiles.values()]) if (entry.artifactId === artifactId) this.earlierFiles.delete(entry.id);
   }
 
   /** Number of stored files; tests check the final deletion with it. */
