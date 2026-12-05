@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { ClientAssertionCredential, ManagedIdentityCredential, type TokenCredential } from '@azure/identity';
 import { ShareError } from '../domain/errors.js';
 import type { GuestDirectory } from '../domain/ports.js';
@@ -6,6 +5,12 @@ import type { GuestDirectory } from '../domain/ports.js';
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const GRAPH_SCOPE = 'https://graph.microsoft.com/.default';
 const EXCHANGE_SCOPE = 'api://AzureADTokenExchange/.default';
+/**
+ * Issuer of an identity that signs in with a one-time code sent by e-mail. An identity with
+ * signInType emailAddress and the tenant domain as issuer is an account with a password instead,
+ * which makes the sign-in page ask for a password nobody has.
+ */
+const OTP_ISSUER = 'mail';
 
 export interface GraphDirectoryConfig {
   /** External ID tenant of the externals. */
@@ -39,14 +44,12 @@ export class GraphDirectory implements GuestDirectory {
 
   async ensureGuest(email: string): Promise<'existing' | 'created'> {
     if (await this.exists(email)) return 'existing';
+    // One-time code only: a federated identity of the issuer "mail", and no password at all.
     const created = await this.graph('POST', '/users', {
       accountEnabled: true,
       displayName: email,
       mail: email,
-      identities: [{ signInType: 'emailAddress', issuer: this.config.tenantDomain, issuerAssignedId: email }],
-      // Externals sign in with a one-time code; this password is never stored or shown.
-      passwordProfile: { password: `${randomBytes(24).toString('base64url')}aA1!`, forceChangePasswordNextSignIn: false },
-      passwordPolicies: 'DisablePasswordExpiration',
+      identities: [{ signInType: 'federated', issuer: OTP_ISSUER, issuerAssignedId: email }],
     });
     if (created.ok) return 'created';
     // Another request created the account in the meantime.
@@ -54,9 +57,14 @@ export class GraphDirectory implements GuestDirectory {
     throw new ShareError('unavailable', `guest account could not be created (${created.status})`);
   }
 
+  /** True for an account with a one-time code and for an older one with a password (issuer: tenant domain). */
   private async exists(email: string): Promise<boolean> {
+    return (await this.hasIdentity(email, OTP_ISSUER)) || (await this.hasIdentity(email, this.config.tenantDomain));
+  }
+
+  private async hasIdentity(email: string, issuer: string): Promise<boolean> {
     const value = (text: string) => text.replace(/'/g, "''");
-    const filter = `identities/any(c:c/issuerAssignedId eq '${value(email)}' and c/issuer eq '${value(this.config.tenantDomain)}')`;
+    const filter = `identities/any(c:c/issuerAssignedId eq '${value(email)}' and c/issuer eq '${value(issuer)}')`;
     const response = await this.graph('GET', `/users?$select=id&$filter=${encodeURIComponent(filter)}`);
     if (!response.ok) throw new ShareError('unavailable', `guest directory unavailable (${response.status})`);
     const body = (await response.json()) as { value?: unknown[] };

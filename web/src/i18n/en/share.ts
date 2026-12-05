@@ -196,10 +196,8 @@ export const share: ShareTexts = {
   detailLinkManual: 'Link to copy: {link}',
 
   // Sign-in that picks the way itself, "no access" with a next step, list of externals (S-60 to S-62)
-  loginEmailLabel: 'Email address',
-  loginContinue: 'Continue',
-  loginEmailInvalid: 'Please enter a valid email address.',
-  loginNextStep: 'We take you to the right sign-in for your address. You enter the address once more there.',
+  loginGuestButton: 'Sign in with email code',
+  loginNextStep: 'In the next step you enter your email address and receive the code by email.',
   loginStaffQuestion: 'You work at SQUER?',
   loginStaffLink: 'Sign in with your SQUER account',
   youAreSignedInAs: 'You are signed in as',

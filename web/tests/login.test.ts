@@ -3,50 +3,11 @@ import { share as de } from '../src/i18n/de/share.js';
 import { share as en } from '../src/i18n/en/share.js';
 import { translate } from '../src/i18n/index.js';
 import { accessRequestMailto } from '../src/lib/accessRequest.js';
-import { DEFAULT_INTERNAL_DOMAINS, internalDomains, loginUrl, logoutUrl, providerFor } from '../src/lib/login.js';
+import { loginUrl, logoutUrl } from '../src/lib/login.js';
 
 const ID = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
-const DOMAINS = ['squer.io'];
 
-describe('sign-in by address (S-60)', () => {
-  it('sends addresses of the internal domain to the SQUER sign-in, in any case and with blanks around', () => {
-    expect(providerFor('anna@squer.io', DOMAINS)).toBe('aad');
-    expect(providerFor('  Anna.Muster@SQUER.io ', DOMAINS)).toBe('aad');
-    expect(providerFor('anna@squer.io', ['squer.io', 'nook.example'])).toBe('aad');
-    expect(providerFor('ben@nook.example', ['squer.io', 'nook.example'])).toBe('aad');
-  });
-
-  it('sends every other address to the one-time code', () => {
-    expect(providerFor('kunde@example.com', DOMAINS)).toBe('externalid');
-    expect(providerFor('Maria.Huber@Kunde.co.at', DOMAINS)).toBe('externalid');
-  });
-
-  it('does not treat subdomains and look-alikes as internal', () => {
-    for (const address of [
-      'anna@mail.squer.io', 'anna@squer.io.example.com', 'anna@notsquer.io', 'anna@squer.io.', 'anna@squer.com', 'squer.io@example.com',
-    ]) {
-      expect(providerFor(address, DOMAINS), address).not.toBe('aad');
-    }
-  });
-
-  it('rejects input that is no address', () => {
-    for (const input of [
-      '', '   ', 'anna', 'anna@', '@squer.io', 'anna@squer', 'anna@@squer.io', 'anna@evil.example@squer.io', 'anna maier@squer.io',
-      'anna@squer .io', 'anna@squer.io,ben@squer.io', '<anna@squer.io>', 'anna@squer.io?x=1', 'anna@squer.io/..', `${'a'.repeat(250)}@squer.io`,
-    ]) {
-      expect(providerFor(input, DOMAINS), input).toBeUndefined();
-    }
-  });
-
-  it('reads the internal domains from the build value and falls back to the default', () => {
-    expect(DEFAULT_INTERNAL_DOMAINS).toEqual(['squer.io']);
-    expect(internalDomains(undefined)).toEqual(['squer.io']);
-    expect(internalDomains('')).toEqual(['squer.io']);
-    expect(internalDomains(' , ')).toEqual(['squer.io']);
-    expect(internalDomains('SQUER.io, nook.example')).toEqual(['squer.io', 'nook.example']);
-    expect(internalDomains('*, @squer.io, https://squer.io')).toEqual(['squer.io']);
-  });
-
+describe('sign-in links (S-60)', () => {
   it('keeps the address out of the sign-in link and the return target relative', () => {
     const target = (url: string) => new URL(url, 'https://share.example').searchParams.get('post_login_redirect_uri');
     for (const provider of ['aad', 'externalid'] as const) {
