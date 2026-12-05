@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react';
-import { formatDate, useI18n } from '../i18n/index.js';
+import { formatDate, useI18n, type TextKey } from '../i18n/index.js';
+import { addressProblem, isInternalAddress } from '../lib/addresses.js';
 import { adminApi } from '../lib/api.js';
+import { problemKey, reasonOf } from '../lib/problems.js';
+import { useInternalDomains } from '../lib/settings.js';
 import { MEMBER_LEVELS, type Access, type Artifact, type ArtifactMember, type MemberLevel } from '../lib/types.js';
 import { MemberMailDialog } from './MemberMailDialog.js';
 
@@ -12,37 +15,45 @@ interface Props {
   onChanged(): void;
   /** Set when the artifact lies in a workspace: its members have access through it, and there is no owner. */
   workspace?: { name: string; memberCount: number };
+  /** Address the form starts with, e.g. after "share internally" in the external tab. */
+  initialEmail?: string;
+  /** Offered next to "not a SQUER address": continue with this address as an external invitation. */
+  onInviteExternal?(email: string): void;
 }
 
 /**
  * Internal sharing with three levels (read < share < edit). Owner and admins add, change and remove
- * members; members with "share" or "edit" add new ones with at most their own level. The API
- * checks the same (api/src/services/members.ts).
+ * members; members with "share" or "edit" add new ones with at most their own level. New members
+ * are SQUER addresses only (S-84): the form says so before the request, with the domains the API
+ * gave. The API checks the same (api/src/services/members.ts).
  */
 function toLevel(value: string): MemberLevel {
   return MEMBER_LEVELS.find((level) => level === value) ?? 'read';
 }
 
-export function Members({ artifact, access, senderEmail, admin, onChanged, workspace }: Props) {
+export function Members({ artifact, access, senderEmail, admin, onChanged, workspace, initialEmail = '', onInviteExternal }: Props) {
   const { t, language } = useI18n();
   // The own level comes from the artifact or, in a workspace, from the workspace (access.level).
   const maxLevel: MemberLevel = access.manageMembers ? 'edit' : access.level ?? 'read';
   const offered = MEMBER_LEVELS.slice(0, MEMBER_LEVELS.indexOf(maxLevel) + 1);
-  const [email, setEmail] = useState('');
+  const domains = useInternalDomains();
+  const [email, setEmail] = useState(initialEmail);
   const [level, setLevel] = useState<MemberLevel>('read');
   const [notify, setNotify] = useState(true);
-  const [failed, setFailed] = useState(false);
+  // external: the address that was refused as not internal; it can go on as an external invitation.
+  const [problem, setProblem] = useState<{ key: TextKey; external?: string } | null>(null);
   const [mailTo, setMailTo] = useState<ArtifactMember | null>(null);
   const [owner, setOwner] = useState('');
 
-  async function run(action: () => Promise<unknown>): Promise<boolean> {
-    setFailed(false);
+  async function run(action: () => Promise<unknown>, address?: string): Promise<boolean> {
+    setProblem(null);
     try {
       await action();
       onChanged();
       return true;
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      const external = address !== undefined && reasonOf(error) === 'address_not_internal' ? { external: address } : {};
+      setProblem({ key: problemKey(error), ...external });
       return false;
     }
   }
@@ -50,7 +61,12 @@ export function Members({ artifact, access, senderEmail, admin, onChanged, works
   async function add(event: FormEvent) {
     event.preventDefault();
     const member = { email: email.trim().toLowerCase(), level };
-    if (!(await run(() => adminApi.addMember(artifact.id, member)))) return;
+    const early = addressProblem(member.email, 'internal', domains);
+    if (early) {
+      setProblem({ key: early, external: member.email });
+      return;
+    }
+    if (!(await run(() => adminApi.addMember(artifact.id, member), member.email))) return;
     if (notify) setMailTo({ ...member, addedAt: '', addedBy: senderEmail });
     setEmail('');
   }
@@ -85,7 +101,10 @@ export function Members({ artifact, access, senderEmail, admin, onChanged, works
           {artifact.members.map((member) => (
             <tr key={member.email}>
               <td>
-                <strong>{member.email}</strong><br />
+                <strong>{member.email}</strong>{' '}
+                {domains && !isInternalAddress(member.email, domains) && (
+                  <span className="tag expired" title={t('usersNotInternalHint')}>{t('usersNotInternal')}</span>
+                )}<br />
                 <span className="small muted">{t('membersAdded', { by: member.addedBy, date: member.addedAt ? formatDate(language, member.addedAt) : '' })}</span>
               </td>
               <td>
@@ -111,7 +130,7 @@ export function Members({ artifact, access, senderEmail, admin, onChanged, works
       {access.share && (
         <form className="row" onSubmit={add}>
           <input type="email" required placeholder={t('membersEmail')} aria-label={t('membersEmail')} value={email}
-            onChange={(e) => setEmail(e.target.value)} style={{ flex: '1 1 220px' }} />
+            onChange={(e) => { setEmail(e.target.value); setProblem(null); }} style={{ flex: '1 1 220px' }} />
           <select aria-label={t('membersColAccess')} value={level} onChange={(e) => setLevel(toLevel(e.target.value))}>
             {offered.map((item) => <option key={item} value={item}>{t(`memberAccess_${item}`)}</option>)}
           </select>
@@ -128,7 +147,14 @@ export function Members({ artifact, access, senderEmail, admin, onChanged, works
           <button className="btn small">{t('ownerChangeButton')}</button>
         </form>
       )}
-      {failed && <p className="error">{t('error')}</p>}
+      {problem && (
+        <p className="error" role="alert">
+          {t(problem.key)}{' '}
+          {problem.external !== undefined && onInviteExternal && (
+            <button type="button" className="btn small" onClick={() => onInviteExternal(problem.external ?? '')}>{t('problemInviteExternal')}</button>
+          )}
+        </p>
+      )}
       {mailTo && (
         <MemberMailDialog artifact={artifact} member={mailTo} senderEmail={senderEmail} onClose={() => setMailTo(null)} />
       )}

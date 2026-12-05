@@ -1,5 +1,6 @@
 import type { HttpRequest, InvocationContext } from '@azure/functions';
 import { describe, expect, it } from 'vitest';
+import { ShareError } from '../src/domain/errors.js';
 import { handleRpc, parseRpc } from '../src/mcp/protocol.js';
 import { INTERNAL, json, withRole } from '../src/platform/http.js';
 import * as adminService from '../src/services/admin.js';
@@ -7,7 +8,7 @@ import { fileForTicket } from '../src/services/content.js';
 import { listForGuest, openArtifact } from '../src/services/guest.js';
 import { addMember, changeMember, removeMember } from '../src/services/members.js';
 import { listTrash, moveToTrash, purgeExpiredTrash, restoreFromTrash } from '../src/services/trash.js';
-import { admin, colleague, employee, guest, outsider, setup } from './helpers.js';
+import { admin, colleague, employee, guest, outsider, seedMember, setup } from './helpers.js';
 
 const html = new TextEncoder().encode('<h1>x</h1>');
 const DAY = 24 * 60 * 60 * 1000;
@@ -109,7 +110,7 @@ describe('rights of members', () => {
 
   it('never lets an external address entered as member act, and keeps guests read-only', async () => {
     const { deps, own } = await world();
-    await addMember(deps, employee, own.id, { email: guest.email, level: 'edit' });
+    await seedMember(deps.store, own.id, guest.email, 'edit');
     await adminService.grantAccess(deps, employee, own.id, { email: guest.email, expiresAt: null });
     await expect(adminService.artifactDetails(deps, guest, own.id)).rejects.toMatchObject({ code: 'not_found' });
     await expect(adminService.updateArtifact(deps, guest, own.id, { title: 'x' })).rejects.toMatchObject({ code: 'not_found' });
@@ -207,6 +208,15 @@ describe('HTTP roles', () => {
     expect((await handler(request(['guest'], 'externalid'), context)).status).toBe(403);
     expect((await handler(request(['guest', 'employee', 'share_admin'], 'externalid'), context)).status).toBe(403);
     expect((await handler(request([], 'aad'), context)).status).toBe(403);
+  });
+
+  it('answers the reason of a refused input next to the code, and nothing else of the error', async () => {
+    const refusing = withRole(INTERNAL, async () => { throw new ShareError('invalid', 'not a SQUER address', 'address_not_internal'); });
+    const answer = await refusing(request(['employee'], 'aad'), context);
+    expect(answer.status).toBe(400);
+    expect(answer.jsonBody).toEqual({ error: 'invalid', message: 'not a SQUER address', reason: 'address_not_internal' });
+    const plain = withRole(INTERNAL, async () => { throw new ShareError('not_found', 'artifact not found'); });
+    expect((await plain(request(['employee'], 'aad'), context)).jsonBody).toEqual({ error: 'not_found', message: 'artifact not found' });
   });
 });
 

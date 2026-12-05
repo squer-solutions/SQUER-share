@@ -1,18 +1,16 @@
 import { z } from 'zod';
-import { ShareError } from '../domain/errors.js';
 import { MAX_DEFAULT_EXPIRY_DAYS } from '../domain/expiry.js';
-import { normalizeEmail } from '../domain/grants.js';
 import type { DefaultExpiry } from '../domain/types.js';
-import { DEFAULT_INTERNAL_DOMAINS, isInternalAddress } from '../domain/workspaces.js';
 import * as workspaces from '../services/workspaces.js';
-import type { Tool, ToolDeps, ToolSpec } from './tools.js';
+import type { Tool, ToolSpec } from './tools.js';
 
 /**
  * Tools that manage workspaces (S-77): the workspace itself, its folders, its members and the place
  * of an artifact. Each one calls the same function of services/workspaces.ts as the administration
  * area, so the same rights apply: members with "edit" and admins manage, everybody else gets
  * "not found" (not a member) or "forbidden" (member without "edit"). Nothing here invites an
- * external person or sends mail, and members are SQUER addresses only (S-78).
+ * external person or sends mail, and new members are SQUER addresses only: the service refuses any
+ * other address, for the portal and the connector alike (S-84).
  */
 const workspaceId = z.uuid().describe('ID of the workspace, from list_workspaces or create_workspace');
 const folderId = z.uuid().describe('ID of a folder of that workspace, from list_workspaces (folders[].id) or create_folder');
@@ -31,15 +29,6 @@ const defaultExpiryInput = z.object({
 function defaultExpiryOf(input: z.output<typeof defaultExpiryInput>): DefaultExpiry {
   if (input.unlimited === true) return 'unlimited';
   return input.days ?? null;
-}
-
-/** Members come from the SQUER tenant only; an external address would never get a right, so it is refused outright. */
-function internalEmail(deps: ToolDeps, value: string): string {
-  const email = normalizeEmail(value);
-  if (!isInternalAddress(email, deps.internalDomains ?? DEFAULT_INTERNAL_DOMAINS)) {
-    throw new ShareError('invalid', 'only SQUER addresses can be members of a workspace; externals are invited to single artifacts (prepare_invitation)');
-  }
-  return email;
 }
 
 type Define = <S extends z.ZodType>(definition: Tool<S>) => ToolSpec;
@@ -122,7 +111,7 @@ export function workspaceTools(tool: Define): ToolSpec[] {
       input: z.object({ workspaceId, email: memberEmail, level }),
       readOnly: false,
       run: (deps, principal, input) =>
-        workspaces.setWorkspaceMember(deps, principal, input.workspaceId, { email: internalEmail(deps, input.email), level: input.level }, 'add'),
+        workspaces.setWorkspaceMember(deps, principal, input.workspaceId, { email: input.email, level: input.level }, 'add'),
     }),
     tool({
       name: 'change_workspace_member_level',

@@ -4,9 +4,21 @@ import type {
 } from './types.js';
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  /** reason: why the API refused an input (api/src/domain/errors.ts), for a precise text (lib/problems.ts). */
+  constructor(readonly status: number, message: string, readonly reason?: string) {
     super(message);
   }
+}
+
+/** The machine-readable reason of an error answer, if it carries one. */
+async function reasonIn(response: Response): Promise<string | undefined> {
+  try {
+    const data: unknown = await response.json();
+    if (typeof data === 'object' && data !== null && 'reason' in data && typeof data.reason === 'string') return data.reason;
+  } catch {
+    // no JSON body: no reason
+  }
+  return undefined;
 }
 
 async function call<T>(method: string, path: string, body?: unknown, raw?: Blob): Promise<T> {
@@ -20,7 +32,7 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: Blob)
     headers['Content-Type'] = 'application/json';
   }
   const response = await fetch(path, { method, headers, body: payload, credentials: 'same-origin' });
-  if (!response.ok) throw new ApiError(response.status, `${method} ${path} failed`);
+  if (!response.ok) throw new ApiError(response.status, `${method} ${path} failed`, await reasonIn(response));
   return (await response.json()) as T;
 }
 
@@ -97,6 +109,8 @@ const workspaceBase = (id: string) => `/api/manage/workspaces/${encodeURICompone
 const pageQuery = (limit: number, after?: string) => `?limit=${limit}${after ? `&after=${encodeURIComponent(after)}` : ''}`;
 
 export const adminApi = {
+  /** What the dialogs check early: the mail domains that count as SQUER addresses (lib/settings.ts). */
+  settings: () => call<{ internalDomains: string[] }>('GET', '/api/manage/settings'),
   /** The whole list in one answer, for the dialogs that offer every artifact to choose from. */
   list: (filter: ListFilter = 'all') =>
     call<{ items: ArtifactSummary[] }>('GET', `/api/manage/artifacts?filter=${filter}`).then((data) => data.items),

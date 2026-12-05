@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon, type IconName } from '../components/Icon.js';
-import { useI18n } from '../i18n/index.js';
+import { useI18n, type TextKey } from '../i18n/index.js';
+import { problemKey } from '../lib/problems.js';
 import { useEscape } from '../lib/useEscape.js';
 
 /** One place something can move to, as a line of a tree. */
@@ -30,18 +31,18 @@ export function MoveDialog({ title, hint, targets, onMove, onClose }: Props) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEscape(onClose, !busy);
-  const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState<TextKey | null>(null);
   const note = targets.find((target) => target.key === chosen)?.note;
 
   async function move() {
     if (chosen === null) return;
     setBusy(true);
-    setFailed(false);
+    setProblem(null);
     try {
       await onMove(chosen);
       onClose();
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setProblem(problemKey(error, 'moveFailed'));
       setBusy(false);
     }
   }
@@ -63,7 +64,7 @@ export function MoveDialog({ title, hint, targets, onMove, onClose }: Props) {
           ))}
         </div>
         {note && <p className="hint small">{note}</p>}
-        {failed && <p className="error">{t('moveFailed')}</p>}
+        {problem && <p className="error" role="alert">{t(problem)}</p>}
         <div className="actions end">
           <button type="button" className="btn" onClick={onClose} disabled={busy}>{t('cancel')}</button>
           <button type="button" className="btn primary" disabled={busy || chosen === null} onClick={() => { void move(); }}>{t('moveHere')}</button>

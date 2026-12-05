@@ -297,6 +297,8 @@ export interface UserPerson {
   lastViewAt: string | null;
   status: PersonStatus;
   expiresSoonAt: string | null;
+  /** An internal entry whose address is no SQUER address (S-84): no access, to be removed. */
+  notInternal: boolean;
   grants: ExternalAccess[];
   memberships: InternalAccess[];
 }

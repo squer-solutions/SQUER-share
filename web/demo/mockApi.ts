@@ -2,6 +2,7 @@
 // (api/src/services) on the in-memory store. No network request leaves the page.
 import type { Clock, Ids } from '../../api/src/domain/ports.js';
 import type { Principal } from '../../api/src/domain/types.js';
+import { DEFAULT_INTERNAL_DOMAINS } from '../../api/src/domain/addresses.js';
 import { ShareError } from '../../api/src/domain/errors.js';
 import { artifactActivity, workspaceActivity } from '../../api/src/services/activity.js';
 import { isDefaultExpiry } from '../../api/src/domain/expiry.js';
@@ -208,6 +209,16 @@ async function seed(): Promise<void> {
   await admin.uploadFile(deps, DEMO_EMPLOYEE, template.id, 'de-desktop', 'vorlage.html', encode(offerHtml));
   await admin.createArtifact(deps, DEMO_EMPLOYEE, { title: 'Vorlage Statusbericht (in Arbeit)', description: '', workspaceId: templates.id });
 
+  // An entry from before internal sharing took SQUER addresses only (S-84), written past the service:
+  // the page "Benutzer" marks it, and it can be removed there.
+  const stored = await store.getArtifact(pitch.id);
+  if (stored) {
+    await store.putArtifact({
+      ...stored,
+      members: [...stored.members, { email: 'someone@gmail.com', level: 'read', addedAt: new Date(clock.now()).toISOString(), addedBy: OTHER_ADMIN.email }],
+    });
+  }
+
   // A few more changes for the activity log ("Aufrufe & Verlauf" of the pitch, history of the workspace).
   seedAt(4);
   await admin.updateArtifact(deps, OTHER_ADMIN, pitch.id, { titleEn: 'Pitch: platform modernisation 2027' });
@@ -350,6 +361,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   if (path.startsWith('/api/manage/')) {
     if (me.provider !== 'aad' || !(me.roles.includes('share_admin') || me.roles.includes('employee'))) return respond(403, { error: 'forbidden' });
     const body = await readBody(init);
+    if (path === '/api/manage/settings') return respond(200, { internalDomains: DEFAULT_INTERNAL_DOMAINS });
     if (path === '/api/manage/overview/users') return respond(200, await usersPage(store, clock, me, method === 'POST' ? usersQueryOf(body) : {}));
     if (path === '/api/manage/people/revoke') return respond(200, await people.revokeAllGrants(deps, me, str(body.email)));
     if (path === '/api/manage/people/expiry') return respond(200, await people.changeAllExpiries(deps, me, str(body.email), expiry(body.expiresAt)));
@@ -432,7 +444,7 @@ export function installMockApi(): void {
     } catch (error) {
       if (error instanceof ShareError) {
         const status = error.code === 'not_found' ? 404 : error.code === 'forbidden' ? 403 : 400;
-        return respond(status, { error: error.code });
+        return respond(status, { error: error.code, ...(error.reason ? { reason: error.reason } : {}) });
       }
       return respond(500, { error: 'internal' });
     }

@@ -114,9 +114,13 @@ describe('delete an external person (S-82)', () => {
 
   it('refuses internal addresses and invalid input and changes nothing', async () => {
     const { deps } = await world();
-    await adminService.grantAccess(deps, admin, (await adminService.createArtifact(deps, admin, { title: 'Intern', description: '' })).id, {
-      email: employee.email, expiresAt: null,
+    // A grant of a SQUER address from before such grants were refused (S-85).
+    const internal = await adminService.createArtifact(deps, admin, { title: 'Intern', description: '' });
+    await deps.store.putGrant({
+      id: deps.ids.id(), artifactId: internal.id, email: employee.email, expiresAt: null,
+      createdAt: deps.clock.now().toISOString(), createdBy: admin.email, revokedAt: null, revokedBy: null,
     });
+    deps.directory.emails.add(employee.email);
     await expect(deletePerson(deps, admin, employee.email)).rejects.toMatchObject({ code: 'invalid' });
     await expect(deletePerson({ ...deps, internalDomains: ['example.com'] }, admin, guest.email)).rejects.toMatchObject({ code: 'invalid' });
     await expect(deletePerson(deps, admin, 'keine adresse')).rejects.toMatchObject({ code: 'invalid' });

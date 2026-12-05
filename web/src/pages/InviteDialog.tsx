@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { formatDate, useI18n, type Language } from '../i18n/index.js';
+import { problemKey } from '../lib/problems.js';
 import { adminApi } from '../lib/api.js';
 import { useEscape } from '../lib/useEscape.js';
 import { bodyToHtml, draftInvitation } from '../lib/invitation.js';
@@ -57,8 +58,8 @@ export function InviteDialog({ artifact, target, senderEmail, onDone, onCancel }
     let grantId = target.kind === 'again' ? target.grantId : '';
     try {
       if (target.kind === 'new') grantId = (await adminApi.grant(artifact.id, target.email, target.expiresAt)).id;
-    } catch {
-      setMessage(t('error'));
+    } catch (error) {
+      setMessage(t(problemKey(error)));
       setBusy(false);
       return;
     }

@@ -21,7 +21,7 @@ export interface Config {
   guestDirectoryClientId: string;
   /** Client ID of the identity id-share, which signs in to that app registration. */
   managedIdentityClientId: string;
-  /** Mail domains of SQUER accounts; the connector adds only these as workspace members (S-78). */
+  /** Mail domains of SQUER accounts: only these are added internally, only others invited as externals (S-84, S-85). */
   internalDomains: string[];
   store: 'azure' | 'memory';
 }

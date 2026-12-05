@@ -1,11 +1,11 @@
 import { isInternal, workspaceLevel } from '../domain/access.js';
 import { ShareError } from '../domain/errors.js';
 import { isDefaultExpiry, storedDefaultExpiry } from '../domain/expiry.js';
-import { isValidEmail, normalizeEmail } from '../domain/grants.js';
+import { cleanName, MAX_NAME_LENGTH, nameKey } from '../domain/names.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ArtifactMember, DefaultExpiry, Folder, MemberLevel, Principal, Workspace } from '../domain/types.js';
-import { folderPath, hasEditor, mayCreateFolder, mayMoveFolder } from '../domain/workspaces.js';
-import { artifactsWithAccess, inPlace, requireAccess, requireTarget, type AdminDeps, type NewPlace } from './admin.js';
+import { folderNameTaken, folderPath, hasEditor, mayCreateFolder, mayMoveFolder } from '../domain/workspaces.js';
+import { artifactsWithAccess, checkedEmail, inPlace, requireAccess, requireInternalAddress, requireTarget, type AdminDeps, type NewPlace } from './admin.js';
 import { recordActivity } from './activityLog.js';
 
 /**
@@ -33,11 +33,34 @@ export interface Sidebar {
   counts: { mine: number; shared: number; all: number; trash: number };
 }
 
+/** The name as it is stored (domain/names.ts): trimmed, single spaces, no control characters, 1 to 80 characters. */
 function checkedName(value: string): string {
-  const name = value.trim();
-  if (name === '' || name.length > 80) throw new ShareError('invalid', 'name must have 1 to 80 characters');
+  const name = cleanName(value, MAX_NAME_LENGTH);
+  if (name === null) {
+    throw new ShareError('invalid', `name must have 1 to ${MAX_NAME_LENGTH} characters, without line breaks or control characters`, 'name_invalid');
+  }
   return name;
 }
+
+/**
+ * A workspace name exists once among the workspaces the person sees: their own, for admins all
+ * (S-87). Compared without case, diacritics and spaces. A workspace the person cannot see is not
+ * compared, so the answer never reveals that it exists.
+ */
+async function requireFreeWorkspaceName(store: ShareStore, principal: Principal, name: string, exceptId?: string): Promise<void> {
+  const key = nameKey(name);
+  const taken = (await store.listWorkspaces()).some((workspace) =>
+    workspace.id !== exceptId && workspaceLevel(principal, workspace) !== null && nameKey(workspace.name) === key);
+  if (taken) throw new ShareError('invalid', 'a workspace with this name exists already', 'name_taken');
+}
+
+function requireFreeFolderName(folders: readonly Folder[], parentId: string | null, name: string, exceptId?: string): void {
+  if (folderNameTaken(folders, parentId, name, exceptId)) {
+    throw new ShareError('invalid', 'a folder with this name exists already on this level', 'name_taken');
+  }
+}
+
+const LAST_EDITOR = ['invalid', 'at least one member with edit must remain', 'last_editor'] as const;
 
 /** Loads a workspace the person belongs to; unknown and foreign ones answer not_found alike. */
 async function requireWorkspace(
@@ -87,10 +110,12 @@ export async function sidebar(deps: AdminDeps, principal: Principal): Promise<Si
 /** Every internal person may create a workspace and is then its first member, with "edit". */
 export async function createWorkspace(deps: AdminDeps, principal: Principal, name: string): Promise<Workspace> {
   if (!isInternal(principal)) throw new ShareError('forbidden', 'only internal people create workspaces');
+  const checked = checkedName(name);
+  await requireFreeWorkspaceName(deps.store, principal, checked);
   const now = deps.clock.now().toISOString();
   const workspace: Workspace = {
     id: deps.ids.id(),
-    name: checkedName(name),
+    name: checked,
     members: [{ email: principal.email, level: 'edit', addedAt: now, addedBy: principal.email }],
     defaultExpiry: null,
     createdAt: now,
@@ -111,10 +136,11 @@ async function save(deps: AdminDeps, principal: Principal, workspace: Workspace,
 
 export async function renameWorkspace(deps: AdminDeps, principal: Principal, id: string, name: string): Promise<Workspace> {
   const workspace = await requireWorkspace(deps.store, principal, id, 'edit');
-  const updated = await save(deps, principal, workspace, { name: checkedName(name) });
-  if (updated.name !== workspace.name) {
-    await recordActivity(deps, principal, 'workspace_renamed', { workspaceId: id }, { from: workspace.name, to: updated.name });
-  }
+  const checked = checkedName(name);
+  if (checked === workspace.name) return workspace;
+  await requireFreeWorkspaceName(deps.store, principal, checked, id);
+  const updated = await save(deps, principal, workspace, { name: checked });
+  await recordActivity(deps, principal, 'workspace_renamed', { workspaceId: id }, { from: workspace.name, to: updated.name });
   return updated;
 }
 
@@ -127,13 +153,12 @@ export async function setWorkspaceDefaultExpiry(
   deps: AdminDeps, principal: Principal, id: string, defaultExpiry: DefaultExpiry,
 ): Promise<Workspace> {
   const workspace = await requireWorkspace(deps.store, principal, id, 'edit');
-  if (!isDefaultExpiry(defaultExpiry)) throw new ShareError('invalid', 'default expiry must be 1 to 730 days, unlimited or null');
+  if (!isDefaultExpiry(defaultExpiry)) throw new ShareError('invalid', 'default expiry must be 1 to 730 days, unlimited or null', 'expiry_invalid');
+  if (defaultExpiry === workspace.defaultExpiry) return workspace;
   const updated = await save(deps, principal, workspace, { defaultExpiry });
-  if (updated.defaultExpiry !== workspace.defaultExpiry) {
-    await recordActivity(deps, principal, 'workspace_default_expiry_changed', { workspaceId: id }, {
-      from: storedDefaultExpiry(workspace.defaultExpiry), to: storedDefaultExpiry(updated.defaultExpiry),
-    });
-  }
+  await recordActivity(deps, principal, 'workspace_default_expiry_changed', { workspaceId: id }, {
+    from: storedDefaultExpiry(workspace.defaultExpiry), to: storedDefaultExpiry(updated.defaultExpiry),
+  });
   return updated;
 }
 
@@ -145,20 +170,16 @@ export async function setWorkspaceDefaultExpiry(
 export async function deleteWorkspace(deps: AdminDeps, principal: Principal, id: string): Promise<void> {
   await requireWorkspace(deps.store, principal, id, 'edit');
   const used = (await deps.store.listArtifacts()).some((artifact) => artifact.workspaceId === id);
-  if (used) throw new ShareError('invalid', 'workspace is not empty');
+  if (used) throw new ShareError('invalid', 'workspace is not empty', 'not_empty');
   for (const folder of await deps.store.listFolders(id)) await deps.store.deleteFolder(folder.id);
   await deps.store.deleteActivity({ type: 'workspace', id });
   await deps.store.deleteWorkspace(id);
 }
 
-function checkedEmail(value: string): string {
-  const email = normalizeEmail(value);
-  if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
-  return email;
-}
-
 /**
- * Adds a member or changes the level of one. At least one member with "edit" must remain.
+ * Adds a member or changes the level of one. At least one member with "edit" must remain. New
+ * members are SQUER addresses only (S-84), in the portal and in the connector alike; somebody who
+ * is a member already can get another level whatever the address, so old entries can be cleaned up.
  * mode "add" refuses an address that is a member already, "change" one that is not; the connector
  * uses them so that a typo never adds somebody by accident. The right is checked first in any mode.
  */
@@ -169,8 +190,10 @@ export async function setWorkspaceMember(
   const workspace = await requireWorkspace(deps.store, principal, id, 'edit');
   const email = checkedEmail(input.email);
   const existing = workspace.members.find((member) => member.email === email);
-  if (mode === 'add' && existing) throw new ShareError('invalid', 'already a member; change the level instead');
+  if (mode === 'add' && existing) throw new ShareError('invalid', 'already a member; change the level instead', 'already_member');
   if (mode === 'change' && !existing) throw new ShareError('not_found', 'member not found');
+  if (!existing) requireInternalAddress(deps, email);
+  if (existing?.level === input.level) return workspace;
   const member: ArtifactMember = {
     email,
     level: input.level,
@@ -180,12 +203,10 @@ export async function setWorkspaceMember(
   const members = existing
     ? workspace.members.map((item) => (item.email === email ? member : item))
     : [...workspace.members, member];
-  if (!hasEditor(members)) throw new ShareError('invalid', 'at least one member with edit must remain');
+  if (!hasEditor(members)) throw new ShareError(...LAST_EDITOR);
   const updated = await save(deps, principal, workspace, { members });
   if (!existing) await recordActivity(deps, principal, 'workspace_member_added', { workspaceId: id }, { email, to: member.level });
-  else if (existing.level !== member.level) {
-    await recordActivity(deps, principal, 'workspace_member_changed', { workspaceId: id }, { email, from: existing.level, to: member.level });
-  }
+  else await recordActivity(deps, principal, 'workspace_member_changed', { workspaceId: id }, { email, from: existing.level, to: member.level });
   return updated;
 }
 
@@ -195,7 +216,7 @@ export async function removeWorkspaceMember(deps: AdminDeps, principal: Principa
   const existing = workspace.members.find((member) => member.email === wanted);
   if (!existing) throw new ShareError('not_found', 'member not found');
   const members = workspace.members.filter((member) => member.email !== wanted);
-  if (!hasEditor(members)) throw new ShareError('invalid', 'at least one member with edit must remain');
+  if (!hasEditor(members)) throw new ShareError(...LAST_EDITOR);
   const updated = await save(deps, principal, workspace, { members });
   await recordActivity(deps, principal, 'workspace_member_removed', { workspaceId: id }, { email: wanted, from: existing.level });
   return updated;
@@ -206,14 +227,17 @@ export async function createFolder(
 ): Promise<Folder> {
   await requireWorkspace(deps.store, principal, workspaceId, 'edit');
   const parentId = input.parentId ?? null;
-  if (!mayCreateFolder(await deps.store.listFolders(workspaceId), parentId)) {
-    throw new ShareError('invalid', 'parent folder not found or nested too deep');
+  const name = checkedName(input.name);
+  const folders = await deps.store.listFolders(workspaceId);
+  if (!mayCreateFolder(folders, parentId)) {
+    throw new ShareError('invalid', 'parent folder not found or nested too deep', 'folder_target');
   }
+  requireFreeFolderName(folders, parentId, name);
   const folder: Folder = {
     id: deps.ids.id(),
     workspaceId,
     parentId,
-    name: checkedName(input.name),
+    name,
     createdAt: deps.clock.now().toISOString(),
     createdBy: principal.email,
   };
@@ -241,10 +265,15 @@ export async function updateFolder(
   await requireWorkspace(deps.store, principal, workspaceId, 'edit');
   const folder = await requireFolder(deps.store, workspaceId, folderId);
   const parentId = input.parentId === undefined ? folder.parentId : input.parentId;
-  if (parentId !== folder.parentId && !mayMoveFolder(await deps.store.listFolders(workspaceId), folderId, parentId)) {
-    throw new ShareError('invalid', 'a folder cannot move into itself, into its subfolders or too deep');
+  const name = input.name === undefined ? folder.name : checkedName(input.name);
+  if (parentId === folder.parentId && name === folder.name) return folder;
+  const folders = await deps.store.listFolders(workspaceId);
+  if (parentId !== folder.parentId && !mayMoveFolder(folders, folderId, parentId)) {
+    throw new ShareError('invalid', 'a folder cannot move into itself, into its subfolders or too deep', 'folder_target');
   }
-  const updated: Folder = { ...folder, parentId, name: input.name === undefined ? folder.name : checkedName(input.name) };
+  // The name must be free where the folder ends up: on its level after a rename, on the new one after a move.
+  requireFreeFolderName(folders, parentId, name, folderId);
+  const updated: Folder = { ...folder, parentId, name };
   await deps.store.putFolder(updated);
   if (updated.name !== folder.name) {
     await recordActivity(deps, principal, 'folder_renamed', { workspaceId }, { from: folder.name, to: updated.name });
@@ -270,7 +299,7 @@ export async function deleteFolder(deps: AdminDeps, principal: Principal, worksp
   const folders = await deps.store.listFolders(workspaceId);
   const inside = (await deps.store.listArtifacts()).filter((artifact) => artifact.folderId === folderId);
   if (folders.some((folder) => folder.parentId === folderId) || inside.some((artifact) => artifact.deletedAt === null)) {
-    throw new ShareError('invalid', 'folder is not empty');
+    throw new ShareError('invalid', 'folder is not empty', 'not_empty');
   }
   for (const artifact of inside) await deps.store.putArtifact({ ...artifact, folderId: null });
   await deps.store.deleteFolder(folderId);

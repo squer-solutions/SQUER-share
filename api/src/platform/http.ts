@@ -64,7 +64,9 @@ export function withRole(role: Role | readonly Role[], handler: (input: Handled)
     try {
       return await handler({ request, context, principal });
     } catch (error) {
-      if (error instanceof ShareError) return json(STATUS[error.code], { error: error.code, message: error.message });
+      if (error instanceof ShareError) {
+        return json(STATUS[error.code], { error: error.code, message: error.message, ...(error.reason ? { reason: error.reason } : {}) });
+      }
       context.error('unexpected error', error);
       return json(500, { error: 'internal' });
     }

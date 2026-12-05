@@ -1,4 +1,5 @@
 import { RANK, workspaceLevel, type Access } from '../domain/access.js';
+import { DEFAULT_INTERNAL_DOMAINS, isInternalAddress } from '../domain/addresses.js';
 import { grantStatus, type GrantStatus } from '../domain/grants.js';
 import { paginate, type Page, type PageRequest } from '../domain/paging.js';
 import { expiresSoon, personState, type PersonStatus } from '../domain/people.js';
@@ -79,6 +80,12 @@ export interface UserPerson {
   /** Internal people are always "active". */
   status: PersonStatus;
   expiresSoonAt: string | null;
+  /**
+   * An internal entry (member, owner, member of a workspace) whose address is no SQUER address
+   * (S-84): from before the rule. Such a person has no access; the entry can be removed with the
+   * usual actions. Always false for externals.
+   */
+  notInternal: boolean;
   grants: ExternalAccess[];
   memberships: InternalAccess[];
 }
@@ -181,6 +188,7 @@ function externals(data: Snapshot, now: Date): UserPerson[] {
       sharedBy: unique((current.length > 0 ? current : access).map((item) => item.grantedBy)),
       lastViewAt: latest(access.flatMap((item) => (item.lastViewAt ? [item.lastViewAt] : []))),
       ...personState(grants, now),
+      notInternal: false,
       grants: access,
       memberships: [],
     });
@@ -223,7 +231,7 @@ function peopleOf(data: Snapshot, artifact: Artifact): (InternalAccess & { email
   return [...entries.values()];
 }
 
-function internals(data: Snapshot): UserPerson[] {
+function internals(data: Snapshot, domains: readonly string[]): UserPerson[] {
   const entries = [...data.artifacts.values()].flatMap((artifact) => peopleOf(data, artifact));
   const people: UserPerson[] = [];
   for (const [email, own] of grouped(entries, (entry) => entry.email)) {
@@ -238,6 +246,7 @@ function internals(data: Snapshot): UserPerson[] {
       lastViewAt: null,
       status: 'active',
       expiresSoonAt: null,
+      notInternal: !isInternalAddress(email, domains),
       grants: [],
       memberships,
     });
@@ -246,9 +255,11 @@ function internals(data: Snapshot): UserPerson[] {
 }
 
 /** Externals and internal people with access to artifacts the viewer may see, sorted by address. */
-export async function usersOverview(store: ShareStore, clock: Clock, viewer: Principal): Promise<UserPerson[]> {
+export async function usersOverview(
+  store: ShareStore, clock: Clock, viewer: Principal, internalDomains: readonly string[] = DEFAULT_INTERNAL_DOMAINS,
+): Promise<UserPerson[]> {
   const data = await snapshot(store, viewer);
-  return [...externals(data, clock.now()), ...internals(data)]
+  return [...externals(data, clock.now()), ...internals(data, internalDomains)]
     .sort((a, b) => a.email.localeCompare(b.email) || a.kind.localeCompare(b.kind));
 }
 
@@ -284,10 +295,12 @@ function personFields(person: UserPerson): string[] {
  * built as in usersOverview, only from artifacts the viewer may see; search, filters, counts and
  * cursor work on that list, so they never contain or count anybody else. Sorted by address.
  */
-export async function usersPage(store: ShareStore, clock: Clock, viewer: Principal, query: UsersQuery = {}): Promise<UsersPage> {
+export async function usersPage(
+  store: ShareStore, clock: Clock, viewer: Principal, query: UsersQuery = {}, internalDomains: readonly string[] = DEFAULT_INTERNAL_DOMAINS,
+): Promise<UsersPage> {
   const terms = searchTerms(query.q);
   const kind = query.kind ?? 'all';
-  const matching = (await usersOverview(store, clock, viewer))
+  const matching = (await usersOverview(store, clock, viewer, internalDomains))
     .filter((person) => statusMatches(person.status, query.status) && matchesSearch(terms, personFields(person)));
   const external = matching.filter((person) => person.kind === 'external').length;
   const page = paginate(

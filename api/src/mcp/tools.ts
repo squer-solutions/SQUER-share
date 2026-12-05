@@ -17,11 +17,7 @@ import { workspaceTools } from './workspaceTools.js';
 /** Smaller than the portal's 25 MB: the file travels base64-encoded inside one JSON-RPC message. */
 export const MCP_MAX_FILE_BYTES = 8 * 1024 * 1024;
 
-export type ToolDeps = admin.AdminDeps & {
-  portalOrigin: string;
-  /** Mail domains of SQUER accounts: new workspace members (S-78), never invited as externals (S-83); without it only squer.io. */
-  internalDomains?: readonly string[];
-};
+export type ToolDeps = admin.AdminDeps & { portalOrigin: string };
 
 export interface Tool<S extends z.ZodType> {
   name: string;

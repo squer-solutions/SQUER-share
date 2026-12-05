@@ -2,7 +2,10 @@ import { useCallback, useState, type FormEvent } from 'react';
 import { Avatars } from '../components/Avatars.js';
 import { Icon } from '../components/Icon.js';
 import { useI18n } from '../i18n/index.js';
-import { adminApi, ApiError } from '../lib/api.js';
+import { addressProblem, isInternalAddress } from '../lib/addresses.js';
+import { adminApi } from '../lib/api.js';
+import { problemKey, reasonOf } from '../lib/problems.js';
+import { useInternalDomains } from '../lib/settings.js';
 import { settingChoice, settingChoices, settingFromChoice, STANDARD_CHOICE, STANDARD_GRANT_DAYS } from '../lib/expiry.js';
 import { displayName } from '../lib/places.js';
 import { MEMBER_LEVELS, type MemberLevel, type WorkspaceView } from '../lib/types.js';
@@ -22,13 +25,16 @@ function toLevel(value: string): MemberLevel {
 
 /**
  * "Share workspace": its members with one of the three levels. Members with "edit" and admins add,
- * change and remove; everybody else only sees the list. The API refuses to leave the workspace
- * without a member with "edit" (api/src/services/workspaces.ts). Below the members: the default
+ * change and remove; everybody else only sees the list. New members are SQUER addresses only
+ * (S-84). The API refuses any other address and to leave the workspace without a member with
+ * "edit" (api/src/services/workspaces.ts). Below the members: the default
  * expiry of new external grants for artifacts in this workspace, changed by the same people.
  */
 export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Props) {
   const { t } = useI18n();
   const manage = workspace.level === 'edit';
+  const domains = useInternalDomains();
+  const notInternal = t('problemWorkspaceNotInternal');
   const [email, setEmail] = useState('');
   const [level, setLevel] = useState<MemberLevel>('read');
   const [problem, setProblem] = useState<string | null>(null);
@@ -43,14 +49,17 @@ export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Prop
       onChanged();
       return true;
     } catch (error) {
-      // 400 here means the last member with "edit" would be gone.
-      setProblem(t(error instanceof ApiError && error.status === 400 ? 'wsLastEditor' : 'error'));
+      setProblem(reasonOf(error) === 'address_not_internal' ? notInternal : t(problemKey(error)));
       return false;
     }
   }
 
   async function add(event: FormEvent) {
     event.preventDefault();
+    if (addressProblem(email, 'internal', domains)) {
+      setProblem(notInternal);
+      return;
+    }
     if (await run(() => adminApi.setWorkspaceMember(workspace.id, { email: email.trim().toLowerCase(), level }))) setEmail('');
   }
 
@@ -70,13 +79,14 @@ export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Prop
         {manage && (
           <form className="row" onSubmit={add}>
             <input type="email" required placeholder={t('membersEmail')} aria-label={t('membersEmail')} value={email}
-              onChange={(e) => setEmail(e.target.value)} style={{ flex: '1 1 220px' }} />
+              onChange={(e) => { setEmail(e.target.value); setProblem(null); }} style={{ flex: '1 1 220px' }} />
             <select aria-label={t('membersColAccess')} value={level} onChange={(e) => setLevel(toLevel(e.target.value))}>
               {MEMBER_LEVELS.map((item) => <option key={item} value={item}>{t(`memberAccess_${item}`)}</option>)}
             </select>
             <button className="btn primary">{t('membersAdd')}</button>
           </form>
         )}
+        {problem && <p className="error" role="alert">{problem}</p>}
         <p className="small muted">{t('wsShareHint')}</p>
         <ul className="people">
           {workspace.members.map((member) => (
@@ -85,6 +95,9 @@ export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Prop
               <span className="people-name">
                 <strong>{displayName(member.email)}{member.email === myEmail ? ` (${t('wsYou')})` : ''}</strong>
                 <span className="small muted">{member.email}</span>
+                {domains && !isInternalAddress(member.email, domains) && (
+                  <span className="tag expired" title={t('usersNotInternalHint')}>{t('usersNotInternal')}</span>
+                )}
               </span>
               {manage ? (
                 <>
@@ -114,7 +127,6 @@ export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Prop
           </label>
           <p className="small muted">{t('wsDefaultExpiryHint')}</p>
         </div>
-        {problem && <p className="error">{problem}</p>}
         <details className="more" onToggle={(event) => setHistory(event.currentTarget.open)}>
           <summary>{t('activityWorkspace')}</summary>
           {history && <ActivityList load={loadActivity} refresh={workspace.members.map((member) => `${member.email}${member.level}`).join()} />}
