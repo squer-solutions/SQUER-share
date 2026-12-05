@@ -4,6 +4,7 @@ import './functions/guest.js';
 import './functions/admin.js';
 import './functions/people.js';
 import './functions/workspaces.js';
+import './functions/activity.js';
 import './functions/content.js';
 import './functions/mcp.js';
 import './functions/purge.js';

@@ -3,6 +3,7 @@ import { ShareError } from '../domain/errors.js';
 import { isValidEmail, normalizeEmail } from '../domain/grants.js';
 import type { Artifact, ArtifactMember, MemberLevel, Principal } from '../domain/types.js';
 import { requireAccess, type AdminDeps } from './admin.js';
+import { recordActivity } from './activityLog.js';
 
 /**
  * Internal sharing. Any valid address can be entered, but a member gets access only when signing
@@ -46,7 +47,12 @@ export async function addMember(deps: AdminDeps, principal: Principal, artifactI
     addedAt: existing?.addedAt ?? deps.clock.now().toISOString(),
     addedBy: existing?.addedBy ?? principal.email,
   };
-  return save(deps, principal, artifact, [...artifact.members.filter((item) => item.email !== email), member]);
+  const updated = await save(deps, principal, artifact, [...artifact.members.filter((item) => item.email !== email), member]);
+  if (!existing) await recordActivity(deps, principal, 'member_added', updated, { email, to: member.level });
+  else if (existing.level !== member.level) {
+    await recordActivity(deps, principal, 'member_level_changed', updated, { email, from: existing.level, to: member.level });
+  }
+  return updated;
 }
 
 export async function changeMember(
@@ -57,12 +63,19 @@ export async function changeMember(
   const existing = memberOf(artifact, email);
   if (!existing) throw new ShareError('not_found', 'member not found');
   const changed: ArtifactMember = { ...existing, level: input.level };
-  return save(deps, principal, artifact, artifact.members.map((item) => (item.email === email ? changed : item)));
+  const updated = await save(deps, principal, artifact, artifact.members.map((item) => (item.email === email ? changed : item)));
+  if (existing.level !== changed.level) {
+    await recordActivity(deps, principal, 'member_level_changed', updated, { email, from: existing.level, to: changed.level });
+  }
+  return updated;
 }
 
 export async function removeMember(deps: AdminDeps, principal: Principal, artifactId: string, email: string): Promise<Artifact> {
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'manageMembers');
   const wanted = checkedEmail(email);
-  if (!memberOf(artifact, wanted)) throw new ShareError('not_found', 'member not found');
-  return save(deps, principal, artifact, artifact.members.filter((item) => item.email !== wanted));
+  const existing = memberOf(artifact, wanted);
+  if (!existing) throw new ShareError('not_found', 'member not found');
+  const updated = await save(deps, principal, artifact, artifact.members.filter((item) => item.email !== wanted));
+  await recordActivity(deps, principal, 'member_removed', updated, { email: wanted, from: existing.level });
+  return updated;
 }

@@ -1,8 +1,10 @@
 import { z } from 'zod';
-import { createArtifact, updateArtifact, variant } from '../contracts/schemas.js';
+import { activityQuery, createArtifact, updateArtifact, variant } from '../contracts/schemas.js';
+import { ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX } from '../domain/activity.js';
 import { ShareError } from '../domain/errors.js';
 import type { Principal } from '../domain/types.js';
 import { uploadReport } from './findingTexts.js';
+import { artifactActivity, workspaceActivity } from '../services/activity.js';
 import * as admin from '../services/admin.js';
 import * as trash from '../services/trash.js';
 import * as workspaces from '../services/workspaces.js';
@@ -227,5 +229,22 @@ export const TOOLS: readonly ToolSpec[] = [
     run: async (deps, principal, input) => ({
       url: await admin.previewPageUrl(deps, principal, input.artifactId, input.variant),
     }),
+  }),
+  tool({
+    name: 'list_activity',
+    title: 'List activity',
+    description: 'Lists who did what, newest first. With artifactId: the history of one artifact (created, texts changed, versions uploaded, replaced or removed, deactivated, moved, deleted, restored, internal members, grants to recipients, invitations). With workspaceId: the history of the workspace itself (name, members, folders). Each entry has at, actor (address of the person), kind and detail (e.g. email of the person concerned, from/to for old and new value). Views by recipients are not here; they are in get_artifact. "next" is not null when older entries exist: pass it as after.',
+    input: z.object({
+      artifactId: artifactId.optional(),
+      workspaceId: z.uuid().optional().describe('ID of a workspace, from list_workspaces'),
+      limit: z.number().int().min(1).max(ACTIVITY_PAGE_MAX).default(ACTIVITY_PAGE_DEFAULT).describe('Entries per call, at most 200'),
+      after: activityQuery.shape.after.describe('"next" of the call before, for older entries'),
+    }).refine((value) => (value.artifactId === undefined) !== (value.workspaceId === undefined), 'give exactly one of artifactId or workspaceId'),
+    readOnly: true,
+    run: (deps, principal, input) => {
+      const page = { limit: input.limit, after: input.after };
+      if (input.artifactId !== undefined) return artifactActivity(deps, principal, input.artifactId, page);
+      return workspaceActivity(deps, principal, input.workspaceId ?? '', page);
+    },
   }),
 ];

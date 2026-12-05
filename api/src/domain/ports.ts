@@ -1,3 +1,4 @@
+import type { ActivityEvent, ActivityPage, ActivityPageRequest, ActivityScope } from './activity.js';
 import type { VariantKey } from './variants.js';
 import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from './types.js';
 
@@ -31,6 +32,13 @@ export interface ShareStore {
   addInvitation(invitation: Invitation): Promise<void>;
   listInvitationsByArtifact(artifactId: string): Promise<Invitation[]>;
   listAllInvitations(): Promise<Invitation[]>;
+
+  /** Activity log (S-70), append-only: events are added and read, never changed. */
+  addActivity(event: ActivityEvent): Promise<void>;
+  /** One page of one log, newest first (domain/activity.ts, activityKey). */
+  listActivity(scope: ActivityScope, page: ActivityPageRequest): Promise<ActivityPage>;
+  /** Every event of one log; only when its artifact is deleted for good or its workspace is deleted. */
+  deleteActivity(scope: ActivityScope): Promise<void>;
 
   putTicket(ticket: ContentTicket): Promise<void>;
   getTicket(token: string): Promise<ContentTicket | undefined>;

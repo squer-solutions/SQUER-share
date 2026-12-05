@@ -3,8 +3,9 @@ import { ShareError } from '../domain/errors.js';
 import { isValidEmail, normalizeEmail } from '../domain/grants.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ArtifactMember, Folder, MemberLevel, Principal, Workspace } from '../domain/types.js';
-import { hasEditor, mayCreateFolder, mayMoveFolder } from '../domain/workspaces.js';
+import { folderPath, hasEditor, mayCreateFolder, mayMoveFolder } from '../domain/workspaces.js';
 import { artifactsWithAccess, inPlace, requireAccess, requireTarget, type AdminDeps, type NewPlace } from './admin.js';
+import { recordActivity } from './activityLog.js';
 
 /**
  * Workspaces (S-40): shared spaces for internal people with folders. The level of a member in the
@@ -96,6 +97,7 @@ export async function createWorkspace(deps: AdminDeps, principal: Principal, nam
     updatedBy: principal.email,
   };
   await deps.store.putWorkspace(workspace);
+  await recordActivity(deps, principal, 'workspace_created', { workspaceId: workspace.id }, { name: workspace.name });
   return workspace;
 }
 
@@ -107,18 +109,24 @@ async function save(deps: AdminDeps, principal: Principal, workspace: Workspace,
 
 export async function renameWorkspace(deps: AdminDeps, principal: Principal, id: string, name: string): Promise<Workspace> {
   const workspace = await requireWorkspace(deps.store, principal, id, 'edit');
-  return save(deps, principal, workspace, { name: checkedName(name) });
+  const updated = await save(deps, principal, workspace, { name: checkedName(name) });
+  if (updated.name !== workspace.name) {
+    await recordActivity(deps, principal, 'workspace_renamed', { workspaceId: id }, { from: workspace.name, to: updated.name });
+  }
+  return updated;
 }
 
 /**
  * Deletes a workspace only when no artifact lies in it; artifacts in the trash count, so nothing
- * can lose its place while it is still restorable. Its (then empty) folders go with it.
+ * can lose its place while it is still restorable. Its (then empty) folders and its activity log
+ * go with it (S-72): the person deletes the workspace, the system deletes nothing by itself.
  */
 export async function deleteWorkspace(deps: AdminDeps, principal: Principal, id: string): Promise<void> {
   await requireWorkspace(deps.store, principal, id, 'edit');
   const used = (await deps.store.listArtifacts()).some((artifact) => artifact.workspaceId === id);
   if (used) throw new ShareError('invalid', 'workspace is not empty');
   for (const folder of await deps.store.listFolders(id)) await deps.store.deleteFolder(folder.id);
+  await deps.store.deleteActivity({ type: 'workspace', id });
   await deps.store.deleteWorkspace(id);
 }
 
@@ -145,16 +153,24 @@ export async function setWorkspaceMember(
     ? workspace.members.map((item) => (item.email === email ? member : item))
     : [...workspace.members, member];
   if (!hasEditor(members)) throw new ShareError('invalid', 'at least one member with edit must remain');
-  return save(deps, principal, workspace, { members });
+  const updated = await save(deps, principal, workspace, { members });
+  if (!existing) await recordActivity(deps, principal, 'workspace_member_added', { workspaceId: id }, { email, to: member.level });
+  else if (existing.level !== member.level) {
+    await recordActivity(deps, principal, 'workspace_member_changed', { workspaceId: id }, { email, from: existing.level, to: member.level });
+  }
+  return updated;
 }
 
 export async function removeWorkspaceMember(deps: AdminDeps, principal: Principal, id: string, email: string): Promise<Workspace> {
   const workspace = await requireWorkspace(deps.store, principal, id, 'edit');
   const wanted = checkedEmail(email);
-  if (!workspace.members.some((member) => member.email === wanted)) throw new ShareError('not_found', 'member not found');
+  const existing = workspace.members.find((member) => member.email === wanted);
+  if (!existing) throw new ShareError('not_found', 'member not found');
   const members = workspace.members.filter((member) => member.email !== wanted);
   if (!hasEditor(members)) throw new ShareError('invalid', 'at least one member with edit must remain');
-  return save(deps, principal, workspace, { members });
+  const updated = await save(deps, principal, workspace, { members });
+  await recordActivity(deps, principal, 'workspace_member_removed', { workspaceId: id }, { email: wanted, from: existing.level });
+  return updated;
 }
 
 export async function createFolder(
@@ -174,7 +190,19 @@ export async function createFolder(
     createdBy: principal.email,
   };
   await deps.store.putFolder(folder);
+  await recordActivity(deps, principal, 'folder_created', { workspaceId }, { name: folder.name });
   return folder;
+}
+
+/**
+ * A place as text for the activity log: "Workspace › Folder › Subfolder", "" for a private space.
+ * Names, not ids, so the entry stays readable after a folder is renamed or deleted.
+ */
+async function placeLabel(store: ShareStore, workspaceId: string | null, folderId: string | null, withWorkspace = true): Promise<string> {
+  if (workspaceId === null) return '';
+  const names = folderPath(await store.listFolders(workspaceId), folderId).map((folder) => folder.name);
+  if (withWorkspace) names.unshift((await store.getWorkspace(workspaceId))?.name ?? '');
+  return names.join(' › ');
 }
 
 /** Renames a folder and/or moves it under another folder of the same workspace (null: top level). */
@@ -190,6 +218,16 @@ export async function updateFolder(
   }
   const updated: Folder = { ...folder, parentId, name: input.name === undefined ? folder.name : checkedName(input.name) };
   await deps.store.putFolder(updated);
+  if (updated.name !== folder.name) {
+    await recordActivity(deps, principal, 'folder_renamed', { workspaceId }, { from: folder.name, to: updated.name });
+  }
+  if (updated.parentId !== folder.parentId) {
+    await recordActivity(deps, principal, 'folder_moved', { workspaceId }, async () => ({
+      name: updated.name,
+      from: await placeLabel(deps.store, workspaceId, folder.parentId, false),
+      to: await placeLabel(deps.store, workspaceId, updated.parentId, false),
+    }));
+  }
   return updated;
 }
 
@@ -200,7 +238,7 @@ export async function updateFolder(
  */
 export async function deleteFolder(deps: AdminDeps, principal: Principal, workspaceId: string, folderId: string): Promise<void> {
   await requireWorkspace(deps.store, principal, workspaceId, 'edit');
-  await requireFolder(deps.store, workspaceId, folderId);
+  const folder = await requireFolder(deps.store, workspaceId, folderId);
   const folders = await deps.store.listFolders(workspaceId);
   const inside = (await deps.store.listArtifacts()).filter((artifact) => artifact.folderId === folderId);
   if (folders.some((folder) => folder.parentId === folderId) || inside.some((artifact) => artifact.deletedAt === null)) {
@@ -208,6 +246,7 @@ export async function deleteFolder(deps: AdminDeps, principal: Principal, worksp
   }
   for (const artifact of inside) await deps.store.putArtifact({ ...artifact, folderId: null });
   await deps.store.deleteFolder(folderId);
+  await recordActivity(deps, principal, 'folder_deleted', { workspaceId }, { name: folder.name });
 }
 
 /**
@@ -239,5 +278,9 @@ export async function moveArtifact(deps: AdminDeps, principal: Principal, artifa
     ...artifact, ...target, ownerEmail, members, updatedAt: now, updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  await recordActivity(deps, principal, 'artifact_moved', updated, async () => ({
+    from: await placeLabel(deps.store, artifact.workspaceId, artifact.folderId),
+    to: await placeLabel(deps.store, updated.workspaceId, updated.folderId),
+  }));
   return updated;
 }

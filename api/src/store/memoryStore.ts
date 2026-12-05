@@ -1,3 +1,4 @@
+import { pageOf, scopeOf, type ActivityEvent, type ActivityPageRequest, type ActivityScope } from '../domain/activity.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from '../domain/types.js';
@@ -22,6 +23,7 @@ export class MemoryStore implements ShareStore {
   private views: ViewEvent[] = [];
   private invitations: Invitation[] = [];
   private readonly tickets = new Map<string, ContentTicket>();
+  private activity: ActivityEvent[] = [];
   private readonly files = new Map<string, StoredFile>();
 
   async getArtifact(id: string) { const found = this.artifacts.get(id); return found && read(found); }
@@ -59,6 +61,16 @@ export class MemoryStore implements ShareStore {
     return this.invitations.filter((item) => item.artifactId === artifactId);
   }
   async listAllInvitations() { return [...this.invitations]; }
+
+  private inScope(event: ActivityEvent, scope: ActivityScope): boolean {
+    const own = scopeOf(event);
+    return own?.type === scope.type && own.id === scope.id;
+  }
+  async addActivity(event: ActivityEvent) { if (scopeOf(event)) this.activity.push(structuredClone(event)); }
+  async listActivity(scope: ActivityScope, page: ActivityPageRequest) {
+    return structuredClone(pageOf(this.activity.filter((event) => this.inScope(event, scope)), page));
+  }
+  async deleteActivity(scope: ActivityScope) { this.activity = this.activity.filter((event) => !this.inScope(event, scope)); }
 
   async putTicket(ticket: ContentTicket) { this.tickets.set(ticket.token, { ...ticket }); }
   async getTicket(token: string) { const found = this.tickets.get(token); return found && { ...found }; }

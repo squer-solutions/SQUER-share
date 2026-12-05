@@ -1,6 +1,10 @@
 import { odata, TableClient, type TableEntityResult } from '@azure/data-tables';
 import { DefaultAzureCredential, type TokenCredential } from '@azure/identity';
 import { BlobServiceClient, type ContainerClient } from '@azure/storage-blob';
+import {
+  activityKey, clampLimit, cleanDetail, isActivityKind, scopeOf,
+  type ActivityEvent, type ActivityPage, type ActivityPageRequest, type ActivityScope,
+} from '../domain/activity.js';
 import { inspectionFromRecord } from '../domain/inspection.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
@@ -14,7 +18,8 @@ import { parseVariant, type VariantKey } from '../domain/variants.js';
  * of an artifact are one JSON column (at most four entries, each with its inspection report, whose
  * size domain/inspection.ts bounds far below the 32 000 characters a column holds). Workspaces and
  * folders live in the table of the artifacts, each in its own partition, so they need no table of
- * their own (S-40).
+ * their own (S-40). The activity log (S-71) lives there too, one partition per artifact and per
+ * workspace; its row keys sort newest first (domain/activity.ts), so a page is one range query.
  */
 
 type Entity = Record<string, unknown>;
@@ -160,6 +165,34 @@ function toInvitation(entity: TableEntityResult<Entity>): Invitation {
     email: text(entity, 'email'),
     sentAt: text(entity, 'sentAt'),
     sentBy: text(entity, 'sentBy'),
+  };
+}
+
+/** Partition of one activity log in the table of the artifacts; never collides with the fixed partitions. */
+function activityPartition(scope: ActivityScope): string {
+  return `activity-${scope.type}-${scope.id}`;
+}
+
+function toDetail(json: string): ActivityEvent['detail'] {
+  try {
+    return cleanDetail(JSON.parse(json));
+  } catch {
+    return {};
+  }
+}
+
+/** Rows with a kind this version does not know (written by a newer one) are left out. */
+function toActivity(entity: TableEntityResult<Entity>): ActivityEvent | undefined {
+  const kind = text(entity, 'kind');
+  if (!isActivityKind(kind)) return undefined;
+  return {
+    id: text(entity, 'eventId'),
+    at: text(entity, 'at'),
+    actor: text(entity, 'actor'),
+    kind,
+    artifactId: optional(entity, 'artifactId'),
+    workspaceId: optional(entity, 'workspaceId'),
+    detail: toDetail(text(entity, 'detailJson')),
   };
 }
 
@@ -351,6 +384,47 @@ export class AzureStore implements ShareStore {
 
   async listAllInvitations() {
     return collect(this.tables.invitations.listEntities<Entity>(), toInvitation);
+  }
+
+  async addActivity(event: ActivityEvent) {
+    const scope = scopeOf(event);
+    if (!scope) return;
+    await this.tables.artifacts.createEntity({
+      partitionKey: activityPartition(scope),
+      rowKey: activityKey(event),
+      eventId: event.id,
+      at: event.at,
+      actor: event.actor,
+      kind: event.kind,
+      artifactId: event.artifactId ?? '',
+      workspaceId: event.workspaceId ?? '',
+      detailJson: JSON.stringify(cleanDetail(event.detail)),
+    });
+  }
+
+  /** Reads limit + 1 rows after the continuation: the extra one only tells whether more exist. */
+  async listActivity(scope: ActivityScope, page: ActivityPageRequest): Promise<ActivityPage> {
+    const partition = activityPartition(scope);
+    const limit = clampLimit(page.limit);
+    const filter = page.after === undefined
+      ? odata`PartitionKey eq ${partition}`
+      : odata`PartitionKey eq ${partition} and RowKey gt ${page.after}`;
+    const rows: { key: string; event: ActivityEvent }[] = [];
+    const chunks = this.tables.artifacts.listEntities<Entity>({ queryOptions: { filter } }).byPage({ maxPageSize: limit + 1 });
+    for await (const chunk of chunks) {
+      for (const entity of chunk) {
+        const event = toActivity(entity);
+        if (event) rows.push({ key: entity.rowKey ?? '', event });
+      }
+      if (rows.length > limit) break;
+    }
+    const items = rows.slice(0, limit);
+    const last = items[items.length - 1];
+    return { items: items.map((row) => row.event), next: rows.length > limit && last ? last.key : null };
+  }
+
+  async deleteActivity(scope: ActivityScope) {
+    await this.deleteAll(this.tables.artifacts, odata`PartitionKey eq ${activityPartition(scope)}`);
   }
 
   async putTicket(ticket: ContentTicket) {

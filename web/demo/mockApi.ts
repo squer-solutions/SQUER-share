@@ -3,6 +3,7 @@
 import type { Clock, Ids } from '../../api/src/domain/ports.js';
 import type { Principal } from '../../api/src/domain/types.js';
 import { ShareError } from '../../api/src/domain/errors.js';
+import { artifactActivity, workspaceActivity } from '../../api/src/services/activity.js';
 import * as admin from '../../api/src/services/admin.js';
 import * as members from '../../api/src/services/members.js';
 import * as trash from '../../api/src/services/trash.js';
@@ -28,7 +29,16 @@ const OTHER_ADMIN: Principal = { ...DEMO_ADMIN, id: 'demo-colleague', email: 'de
 
 const CONTENT_BASE = 'demo-content:';
 const store = new MemoryStore();
-const clock: Clock = { now: () => new Date() };
+// While the sample data is created the clock is set back (seedAt) and moves one second per reading,
+// so the activity log of the demo has an order and a spread over two weeks; afterwards it is the real time.
+let seedTime: number | null = null;
+const clock: Clock = {
+  now: () => {
+    if (seedTime === null) return new Date();
+    seedTime += 1000;
+    return new Date(seedTime);
+  },
+};
 const ids: Ids = {
   id: () => crypto.randomUUID(),
   token: () => Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join(''),
@@ -46,8 +56,10 @@ export function setGuestEmail(email: string): void { guestEmail = email; }
 const DAY = 24 * 60 * 60 * 1000;
 const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 const encode = (text: string) => new TextEncoder().encode(text);
+const seedAt = (daysAgo: number) => { seedTime = Date.now() - daysAgo * DAY; };
 
 async function seed(): Promise<void> {
+  seedAt(14);
   const pitch = await admin.createArtifact(deps, DEMO_ADMIN, {
     title: 'Pitch: Plattform-Modernisierung',
     description: 'Unser Vorschlag in drei Phasen, als interaktive Seite.',
@@ -76,6 +88,7 @@ async function seed(): Promise<void> {
     await store.addView({ id: ids.id(), artifactId: pitch.id, grantId: grant.id, variant, email, at });
   }
 
+  seedAt(12);
   const offer = await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Angebot – Übersicht', description: 'Zusammenfassung des Angebots.' });
   await admin.uploadFile(deps, OTHER_ADMIN, offer.id, 'de-desktop', 'angebot.html', encode(offerHtml));
   const g4 = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: DEMO_GUEST.email, expiresAt: null });
@@ -85,6 +98,7 @@ async function seed(): Promise<void> {
   const past = await admin.grantAccess(deps, OTHER_ADMIN, offer.id, { email: 'frueher.kunde@example.com', expiresAt: daysFromNow(1) });
   await store.putGrant({ ...past, expiresAt: new Date(Date.now() - 20 * DAY).toISOString() });
 
+  seedAt(10);
   const diagram = await admin.createArtifact(deps, DEMO_ADMIN, {
     title: 'Architekturskizze', description: 'Zielbild als Grafik.', titleEn: 'Architecture sketch', descriptionEn: 'Target picture as a graphic.',
   });
@@ -110,6 +124,7 @@ async function seed(): Promise<void> {
   await admin.createArtifact(deps, OTHER_ADMIN, { title: 'Kickoff-Folien (Entwurf)', description: '' });
 
   // Internal sharing and the trash, so the employee view has something to show.
+  seedAt(8);
   await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: DEMO_EMPLOYEE.email, level: 'read' });
   await members.addMember(deps, OTHER_ADMIN, offer.id, { email: DEMO_EMPLOYEE.email, level: 'edit' });
   const own = await admin.createArtifact(deps, DEMO_EMPLOYEE, {
@@ -121,6 +136,7 @@ async function seed(): Promise<void> {
   await trash.moveToTrash(deps, DEMO_EMPLOYEE, gone.id);
 
   // Two workspaces with folders: one of the admin with the employee as reader, one of the employee.
+  seedAt(6);
   const client = await workspaces.createWorkspace(deps, DEMO_ADMIN, 'Kunde Alpenbank');
   await workspaces.setWorkspaceMember(deps, DEMO_ADMIN, client.id, { email: OTHER_ADMIN.email, level: 'edit' });
   await workspaces.setWorkspaceMember(deps, DEMO_ADMIN, client.id, { email: DEMO_EMPLOYEE.email, level: 'read' });
@@ -157,9 +173,28 @@ async function seed(): Promise<void> {
   });
   await admin.uploadFile(deps, DEMO_EMPLOYEE, template.id, 'de-desktop', 'vorlage.html', encode(offerHtml));
   await admin.createArtifact(deps, DEMO_EMPLOYEE, { title: 'Vorlage Statusbericht (in Arbeit)', description: '', workspaceId: templates.id });
+
+  // A few more changes for the activity log ("Aufrufe & Verlauf" of the pitch, history of the workspace).
+  seedAt(4);
+  await admin.updateArtifact(deps, OTHER_ADMIN, pitch.id, { titleEn: 'Pitch: platform modernisation 2027' });
+  await members.changeMember(deps, DEMO_ADMIN, pitch.id, { email: 'demo.kollege@squer.io', level: 'edit' });
+  await workspaces.renameWorkspace(deps, DEMO_ADMIN, client.id, 'Kunde Alpenbank AG');
+  await workspaces.setWorkspaceMember(deps, OTHER_ADMIN, client.id, { email: 'max.senior@squer.io', level: 'read' });
+  await workspaces.moveArtifact(deps, OTHER_ADMIN, agenda.id, { workspaceId: client.id, folderId: null });
+  seedAt(2);
+  await admin.updateArtifact(deps, OTHER_ADMIN, pitch.id, { titleEn: 'Pitch: platform modernisation' });
+  await admin.changeExpiry(deps, DEMO_ADMIN, pitch.id, g1.id, daysFromNow(60));
+  await admin.updateArtifact(deps, DEMO_ADMIN, pitch.id, { archived: true });
+  await admin.updateArtifact(deps, DEMO_ADMIN, pitch.id, { archived: false });
+  await workspaces.renameWorkspace(deps, DEMO_ADMIN, client.id, 'Kunde Alpenbank');
+  await workspaces.setWorkspaceMember(deps, DEMO_ADMIN, client.id, { email: 'max.senior@squer.io', level: 'share' });
+  await workspaces.moveArtifact(deps, OTHER_ADMIN, agenda.id, { workspaceId: client.id, folderId: workshops.id });
+  // Replaced an hour ago, after the last opening: the external person sees "Aktualisiert".
+  seedAt(0.04);
+  await admin.uploadFile(deps, OTHER_ADMIN, pitch.id, 'en-mobile', 'pitch-en-mobile-v2.html', encode(pitchHtml('en', true)));
 }
 
-const ready = seed();
+const ready = seed().finally(() => { seedTime = null; });
 
 function bytesToDataUrl(contentType: string, body: Uint8Array): string {
   let binary = '';
@@ -194,6 +229,12 @@ const str = (value: unknown) => (typeof value === 'string' ? value : '');
 const optionalId = (value: unknown) => (typeof value === 'string' && value !== '' ? value : null);
 const levelOf = (value: unknown) => (value === 'edit' ? 'edit' as const : value === 'share' ? 'share' as const : 'read' as const);
 
+/** ?limit=&after= of the activity log; the services clamp the limit. */
+function pageOf(url: URL): { limit: number | undefined; after: string | undefined } {
+  const limit = Number(url.searchParams.get('limit'));
+  return { limit: Number.isFinite(limit) && limit > 0 ? limit : undefined, after: url.searchParams.get('after') ?? undefined };
+}
+
 /** /api/manage/workspaces…: the sidebar, workspaces, their members and folders. */
 async function workspaceRoute(method: string, url: URL, me: Principal, body: Record<string, unknown>): Promise<Response> {
   const [id, sub, folderId] = url.pathname.replace(/^\/api\/manage\/workspaces\/?/, '').split('/');
@@ -219,6 +260,7 @@ async function workspaceRoute(method: string, url: URL, me: Principal, body: Rec
       parentId: 'parentId' in body ? optionalId(body.parentId) : undefined,
     }));
   }
+  if (sub === 'activity') return respond(200, await workspaceActivity(deps, me, id, pageOf(url)));
   return respond(404, { error: 'not_found' });
 }
 // Matches the zod defaults of the real API; the demo skips the schema check.
@@ -277,6 +319,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (sub === 'trash') {
       return respond(200, method === 'DELETE' ? await trash.restoreFromTrash(deps, me, id) : await trash.moveToTrash(deps, me, id));
     }
+    if (sub === 'activity') return respond(200, await artifactActivity(deps, me, id, pageOf(url)));
     if (sub === 'owner') return respond(200, await admin.changeOwner(deps, me, id, str(body.email)));
     if (sub === 'place') {
       return respond(200, await workspaces.moveArtifact(deps, me, id, { workspaceId: optionalId(body.workspaceId), folderId: optionalId(body.folderId) }));
