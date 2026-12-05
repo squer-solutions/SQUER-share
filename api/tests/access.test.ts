@@ -21,6 +21,7 @@ function artifact(deletedAt: string | null = null): Artifact {
     id: 'a', title: 'T', description: '', titleEn: '', descriptionEn: '', variants: [],
     createdAt: '2026-12-01T00:00:00Z', createdBy: 'owner@squer.io', updatedAt: '2026-12-01T00:00:00Z', updatedBy: 'owner@squer.io',
     archivedAt: null, ownerEmail: 'owner@squer.io', deletedAt, deletedBy: deletedAt ? 'owner@squer.io' : null,
+    workspaceId: null, folderId: null,
     members: [
       member('reader@squer.io', 'read'),
       member('sharer@squer.io', 'share'),
@@ -31,9 +32,12 @@ function artifact(deletedAt: string | null = null): Artifact {
   };
 }
 
-const NONE: Access = { view: false, edit: false, delete: false, share: false, manageMembers: false, owner: false };
-const row = (view: boolean, edit: boolean, del: boolean, share: boolean, manage: boolean, own: boolean): Access =>
-  ({ view, edit, delete: del, share, manageMembers: manage, owner: own });
+const NONE: Access = { view: false, edit: false, delete: false, share: false, manageMembers: false, owner: false, level: null };
+/** The level follows from the rights unless given: edit, share, read or none. */
+const row = (
+  view: boolean, edit: boolean, del: boolean, share: boolean, manage: boolean, own: boolean,
+  level: MemberLevel | null = edit ? 'edit' : share ? 'share' : view ? 'read' : null,
+): Access => ({ view, edit, delete: del, share, manageMembers: manage, owner: own, level });
 
 describe('accessOf on a live artifact', () => {
   const cases: [string, Principal, Access][] = [
@@ -59,7 +63,7 @@ describe('accessOf on a live artifact', () => {
 
 describe('accessOf in the trash', () => {
   const deleted = artifact('2026-12-01T00:00:00Z');
-  const restoreOnly = (own: boolean) => row(true, false, true, false, false, own);
+  const restoreOnly = (own: boolean) => row(true, false, true, false, false, own, null);
   it('lets owner, admins and editors see and restore only', () => {
     expect(accessOf(owner, deleted)).toEqual(restoreOnly(true));
     expect(accessOf(admin, deleted)).toEqual(restoreOnly(false));
@@ -91,26 +95,26 @@ describe('mayAddMember', () => {
   const accessFor = (level: MemberLevel) => accessOf(aad('x@squer.io', ['employee']), { ...artifact(), members: [member('x@squer.io', level)] });
 
   it('lets owner and admins give any level', () => {
-    for (const wanted of LEVELS) expect(mayAddMember(full, undefined, wanted)).toBe(true);
+    for (const wanted of LEVELS) expect(mayAddMember(full, wanted)).toBe(true);
     // An admin who is also entered as reader is not limited by that entry.
-    for (const wanted of LEVELS) expect(mayAddMember(full, member('x@squer.io', 'read'), wanted)).toBe(true);
+    const adminReader = accessOf({ ...admin, email: 'reader@squer.io' }, artifact());
+    for (const wanted of LEVELS) expect(mayAddMember(adminReader, wanted)).toBe(true);
   });
 
   it('lets members give at most their own level, and only from "share" upwards', () => {
     const allowed: Record<MemberLevel, MemberLevel[]> = { read: [], share: ['read', 'share'], edit: ['read', 'share', 'edit'] };
     for (const own of LEVELS) {
       for (const wanted of LEVELS) {
-        expect(mayAddMember(accessFor(own), member('x@squer.io', own), wanted), `${own} gives ${wanted}`).toBe(allowed[own].includes(wanted));
+        expect(mayAddMember(accessFor(own), wanted), `${own} gives ${wanted}`).toBe(allowed[own].includes(wanted));
       }
     }
   });
 
   it('refuses whoever is no member or has no share right', () => {
-    const shareRight = row(true, false, false, true, false, false);
-    expect(mayAddMember(shareRight, undefined, 'read')).toBe(false);
-    expect(mayAddMember(shareRight, member('x@squer.io', 'read'), 'read')).toBe(false);
-    expect(mayAddMember(row(true, false, false, false, false, false), member('x@squer.io', 'edit'), 'read')).toBe(false);
-    expect(mayAddMember(NONE, member('x@squer.io', 'edit'), 'read')).toBe(false);
+    expect(mayAddMember(row(true, false, false, true, false, false, null), 'read')).toBe(false);
+    expect(mayAddMember(row(true, false, false, true, false, false, 'read'), 'read')).toBe(false);
+    expect(mayAddMember(row(true, false, false, false, false, false, 'edit'), 'read')).toBe(false);
+    expect(mayAddMember(NONE, 'read')).toBe(false);
   });
 });
 

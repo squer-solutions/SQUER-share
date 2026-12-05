@@ -1,5 +1,5 @@
 import { app, type HttpRequest } from '@azure/functions';
-import { changeGrant, changeOwner, createArtifact, createGrant, id, listFilter, member, openRequest, updateArtifact, variant } from '../contracts/schemas.js';
+import { changeGrant, changeOwner, createArtifact, createGrant, id, listFilter, member, openRequest, place, updateArtifact, variant } from '../contracts/schemas.js';
 import { MAX_FILE_BYTES } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { deps } from '../platform/deps.js';
@@ -21,15 +21,27 @@ function param(request: HttpRequest, name: string): string {
   return parsed.data;
 }
 
+/** ?workspace=<id>[&folder=<id>] lists one level of a workspace; otherwise ?filter=mine|shared|all. */
+function listPlace(request: HttpRequest): admin.ListPlace {
+  const workspace = request.query.get('workspace');
+  if (workspace !== null) {
+    const folder = request.query.get('folder');
+    const parsed = place.safeParse({ workspaceId: workspace, folderId: folder });
+    if (!parsed.success || !parsed.data.workspaceId) throw new ShareError('not_found', 'workspace not found');
+    return { workspaceId: parsed.data.workspaceId, folderId: parsed.data.folderId ?? null };
+  }
+  const filter = listFilter.safeParse(request.query.get('filter') ?? undefined);
+  if (!filter.success) throw new ShareError('invalid', 'unknown filter');
+  return filter.data;
+}
+
 app.http('adminArtifacts', {
   methods: ['GET', 'POST'],
   route: 'manage/artifacts',
   authLevel: 'anonymous',
   handler: withRole(INTERNAL, async ({ request, principal }) => {
     if (request.method === 'GET') {
-      const filter = listFilter.safeParse(request.query.get('filter') ?? undefined);
-      if (!filter.success) throw new ShareError('invalid', 'unknown filter');
-      return json(200, { items: await admin.listArtifacts(deps(), principal, filter.data) });
+      return json(200, { items: await admin.listArtifacts(deps(), principal, listPlace(request)) });
     }
     const input = await readJson(request, createArtifact);
     return json(201, await admin.createArtifact(deps(), principal, input));

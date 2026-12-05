@@ -85,6 +85,9 @@ export interface Artifact {
   members: ArtifactMember[];
   deletedAt: string | null;
   deletedBy: string | null;
+  /** Null: in the private space of ownerEmail. Otherwise in this workspace, optionally in a folder. */
+  workspaceId: string | null;
+  folderId: string | null;
 }
 
 /** Ascending: read (view), share (view and share), edit (everything, always including share). */
@@ -107,6 +110,48 @@ export interface Access {
   share: boolean;
   manageMembers: boolean;
   owner: boolean;
+  /** The level the rights come from; owner and admins have "edit". */
+  level: MemberLevel | null;
+}
+
+/** A shared space for internal people; the level of a member there is the level on everything in it. */
+export interface Workspace {
+  id: string;
+  name: string;
+  members: ArtifactMember[];
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface Folder {
+  id: string;
+  workspaceId: string;
+  parentId: string | null;
+  name: string;
+}
+
+export interface FolderView extends Folder {
+  /** Artifacts outside the trash directly in this folder. */
+  artifacts: number;
+}
+
+export interface WorkspaceView extends Workspace {
+  /** Own level; admins have "edit". */
+  level: MemberLevel;
+  folders: FolderView[];
+  artifacts: number;
+}
+
+/** GET /api/manage/workspaces: everything the sidebar needs. */
+export interface Sidebar {
+  workspaces: WorkspaceView[];
+  counts: { mine: number; shared: number; all: number; trash: number };
+}
+
+/** Where an artifact lies; workspace null is a private space. */
+export interface ArtifactPlace {
+  workspace: { id: string; name: string; memberCount: number; memberEmails: string[] } | null;
+  folders: { id: string; name: string }[];
 }
 
 export type ListFilter = 'mine' | 'shared' | 'all';
@@ -116,6 +161,8 @@ export interface ArtifactSummary extends Omit<Artifact, 'variants'> {
   /** The worst verdict among the inspected versions; null when none was inspected. */
   verdict: FindingLevel | null;
   activeGrants: number;
+  /** Every grant ever given; zero means never shared with externals. */
+  grants: number;
   views: number;
   access: Access;
 }
@@ -159,6 +206,7 @@ export interface ViewEvent {
 export interface ArtifactDetails {
   artifact: Artifact;
   access: Access;
+  place: ArtifactPlace;
   grants: GrantView[];
   views: ViewEvent[];
 }

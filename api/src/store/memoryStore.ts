@@ -1,17 +1,23 @@
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
-import type { Artifact, ContentTicket, Grant, Invitation, StoredFile, ViewEvent } from '../domain/types.js';
+import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from '../domain/types.js';
 import type { VariantKey } from '../domain/variants.js';
 
-/** A copy with the members in the current format, as the Azure store reads them (domain/members.ts). */
+/**
+ * A copy as the Azure store reads it: members in the current format (domain/members.ts) and, for
+ * records written before workspaces existed, no workspace and no folder.
+ */
 function read(artifact: Artifact): Artifact {
   const copy = structuredClone(artifact);
-  return { ...copy, members: membersFromRecords(copy.members) };
+  const workspaceId = copy.workspaceId ?? null;
+  return { ...copy, members: membersFromRecords(copy.members), workspaceId, folderId: workspaceId === null ? null : copy.folderId ?? null };
 }
 
 /** In-memory store for tests, local development (SHARE_STORE=memory) and the demo. Never used in Azure. */
 export class MemoryStore implements ShareStore {
   private readonly artifacts = new Map<string, Artifact>();
+  private readonly workspaces = new Map<string, Workspace>();
+  private readonly folders = new Map<string, Folder>();
   private readonly grants = new Map<string, Grant>();
   private views: ViewEvent[] = [];
   private invitations: Invitation[] = [];
@@ -21,6 +27,18 @@ export class MemoryStore implements ShareStore {
   async getArtifact(id: string) { const found = this.artifacts.get(id); return found && read(found); }
   async listArtifacts() { return [...this.artifacts.values()].map(read); }
   async putArtifact(artifact: Artifact) { this.artifacts.set(artifact.id, read(artifact)); }
+
+  async getWorkspace(id: string) { const found = this.workspaces.get(id); return found && structuredClone(found); }
+  async listWorkspaces() { return [...this.workspaces.values()].map((item) => structuredClone(item)); }
+  async putWorkspace(workspace: Workspace) { this.workspaces.set(workspace.id, structuredClone(workspace)); }
+  async deleteWorkspace(id: string) { this.workspaces.delete(id); }
+
+  async getFolder(id: string) { const found = this.folders.get(id); return found && { ...found }; }
+  async listFolders(workspaceId: string) {
+    return [...this.folders.values()].filter((folder) => folder.workspaceId === workspaceId).map((folder) => ({ ...folder }));
+  }
+  async putFolder(folder: Folder) { this.folders.set(folder.id, { ...folder }); }
+  async deleteFolder(id: string) { this.folders.delete(id); }
 
   async getGrant(id: string) { return this.grants.get(id); }
   async listGrantsByArtifact(artifactId: string) {

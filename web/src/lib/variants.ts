@@ -1,5 +1,8 @@
 import type { Device, Language, VariantKey } from './types.js';
 
+/** File types the upload fields offer; the API decides by the file name (api/src/domain/content.ts). */
+export const ACCEPT = '.html,.htm,.pdf,.png,.jpg,.jpeg,.svg,.webp';
+
 export const VARIANT_KEYS: readonly VariantKey[] = ['de-desktop', 'de-mobile', 'en-desktop', 'en-mobile'];
 export const LANGUAGES: readonly Language[] = ['de', 'en'];
 export const DEVICES: readonly Device[] = ['desktop', 'mobile'];
