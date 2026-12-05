@@ -301,9 +301,14 @@ export class AzureStore implements ShareStore {
     }, 'Replace');
   }
 
-  private async remove(partition: string, id: string) {
+  private remove(partition: string, id: string) {
+    return this.removeFrom(this.tables.artifacts, partition, id);
+  }
+
+  /** Deletes one entity; one that is already gone counts as done. */
+  private async removeFrom(table: TableClient, partition: string, id: string) {
     try {
-      await this.tables.artifacts.deleteEntity(partition, id);
+      await table.deleteEntity(partition, id);
     } catch (error) {
       if (!isNotFound(error)) throw error;
     }
@@ -387,6 +392,8 @@ export class AzureStore implements ShareStore {
     }, 'Replace');
   }
 
+  async deleteGrant(id: string) { await this.removeFrom(this.tables.grants, PARTITION.grants, id); }
+
   async addView(view: ViewEvent) {
     await this.tables.views.createEntity({
       partitionKey: view.artifactId, rowKey: view.id, grantId: view.grantId, variant: view.variant, email: view.email, at: view.at,
@@ -422,6 +429,10 @@ export class AzureStore implements ShareStore {
 
   async listAllInvitations() {
     return collect(this.tables.invitations.listEntities<Entity>(), toInvitation);
+  }
+
+  async deleteInvitationsByGrant(artifactId: string, grantId: string) {
+    await this.deleteAll(this.tables.invitations, odata`PartitionKey eq ${artifactId} and grantId eq ${grantId}`);
   }
 
   async addActivity(event: ActivityEvent) {

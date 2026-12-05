@@ -8,10 +8,10 @@
 export const ACTIVITY_KINDS = [
   'artifact_created', 'artifact_texts_changed', 'artifact_deactivated', 'artifact_activated',
   'artifact_moved', 'artifact_trashed', 'artifact_restored', 'owner_changed',
-  'version_uploaded', 'version_replaced', 'version_removed',
+  'version_uploaded', 'version_replaced', 'version_removed', 'version_restored',
   'member_added', 'member_level_changed', 'member_removed',
-  'grant_created', 'grant_expiry_changed', 'grant_revoked', 'invitation_recorded',
-  'workspace_created', 'workspace_renamed',
+  'grant_created', 'grant_expiry_changed', 'grant_revoked', 'grant_removed', 'invitation_recorded',
+  'workspace_created', 'workspace_renamed', 'workspace_default_expiry_changed',
   'workspace_member_added', 'workspace_member_changed', 'workspace_member_removed',
   'folder_created', 'folder_renamed', 'folder_moved', 'folder_deleted',
 ] as const;
@@ -22,8 +22,8 @@ export type ActivityKind = typeof ACTIVITY_KINDS[number];
  * What changed, as short texts. Which keys a kind uses is fixed by the service that writes it:
  * email: the address concerned (recipient, member, new owner). from/to: old and new value (level,
  * end of a grant as ISO time or "" for unlimited, name, place as "Workspace › Folder" or "" for a
- * private space, previous owner). variant/fileName: the version. name: the folder. fields: which
- * texts changed. Personal data here is only ever an e-mail address.
+ * private space, previous owner, default expiry of a workspace as days, "unlimited" or "" for not
+ * set). variant/fileName: the version. name: the folder. fields: which texts changed. Personal data here is only ever an e-mail address.
  */
 export interface ActivityDetail {
   email?: string;

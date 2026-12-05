@@ -4,11 +4,12 @@ import { adminApi, peopleApi } from '../lib/api.js';
 import { navigate } from '../lib/router.js';
 import { usersPath, type UserFilter } from '../lib/routes.js';
 import { PAGE_SIZE, reloadSize, useDebounced } from '../lib/search.js';
-import type { BulkResult, ExternalAccess, Me, UserKind, UserPerson, UsersPage } from '../lib/types.js';
+import { isAdmin, type BulkResult, type ExternalAccess, type Me, type UserKind, type UserPerson, type UsersPage } from '../lib/types.js';
 import {
   changeable, domainOf, extendable, initials, removable, revocable, shortName, userKey, type StatusFilter,
 } from '../lib/users.js';
 import { localized } from '../lib/variants.js';
+import { DeletePersonDialog } from './DeletePersonDialog.js';
 import { ExpiryDialog, InviteUserDialog, ReinviteDialog } from './UserDialogs.js';
 import { UserDetails } from './UserDetails.js';
 import { UserMenu, type MenuEntry } from './UserMenu.js';
@@ -24,7 +25,15 @@ interface Loaded extends UsersPage {
 type Dialog =
   | { type: 'invite'; kind: UserKind; email?: string; excluded?: string[] }
   | { type: 'reinvite'; person: UserPerson }
-  | { type: 'expiry'; person: UserPerson; grant?: ExternalAccess };
+  | { type: 'expiry'; person: UserPerson; grant?: ExternalAccess }
+  | { type: 'delete'; person: UserPerson };
+
+interface Notice {
+  text: string;
+  ok: boolean;
+  /** Address whose account could not be deleted; the notice offers to try again. */
+  retryDelete?: string;
+}
 
 /**
  * Everybody with access, externals and colleagues in one list. The API sends only people of
@@ -44,7 +53,7 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   const text = useDebounced(search.trim());
   const key = JSON.stringify([kind, text, status]);
@@ -125,6 +134,26 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
     await bulk(() => peopleApi.changeExpiry(person.email, expiresAt), (result) => t('usersDone_expiry', { count: result.changed }));
   }
 
+  /**
+   * Deletes an external person for good (admins only, S-82). The grants go first; when the account
+   * could not be deleted afterwards, the person is gone from the list all the same, so the notice
+   * keeps the address and offers to try again.
+   */
+  async function deletePerson(email: string) {
+    try {
+      const result = await peopleApi.deletePerson(email);
+      if (result.account === 'failed') {
+        setNotice({ text: t('usersDeleteAccountFailed', { email, count: result.removedGrants }), ok: false, retryDelete: email });
+      } else {
+        setNotice({ text: t(result.account === 'removed' ? 'usersDone_deleted' : 'usersDone_deletedNoAccount', { email, count: result.removedGrants }), ok: true });
+      }
+      load();
+    } catch {
+      fail();
+    }
+    setDialog(null);
+  }
+
   function entries(person: UserPerson): MenuEntry[] {
     const key = userKey(person);
     const list: MenuEntry[] = [
@@ -152,6 +181,7 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
     if (revocable(person).length > 0) {
       list.push({ label: t('usersMenuRevokeAll', { count: revocable(person).length }), danger: true, run: () => revokeAll(person) });
     }
+    if (isAdmin(me)) list.push({ label: t('usersMenuDelete'), danger: true, run: () => setDialog({ type: 'delete', person }) });
     return list;
   }
 
@@ -171,7 +201,14 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
         <button className="fab" title={t('extInvite')} aria-label={t('extInvite')}
           onClick={() => setDialog({ type: 'invite', kind: kind === 'internal' ? 'internal' : 'external' })}>+</button>
       </div>
-      {notice && <p className={notice.ok ? 'notice' : 'warnbox'} role="status">{notice.text}</p>}
+      {notice && (
+        <p className={`${notice.ok ? 'notice' : 'warnbox'} notice-row`} role="status">
+          <span>{notice.text}</span>
+          {notice.retryDelete !== undefined && (
+            <button type="button" className="btn" onClick={() => { void deletePerson(notice.retryDelete ?? ''); }}>{t('usersDeleteRetry')}</button>
+          )}
+        </p>
+      )}
       <section className="panel flush">
         <div className="listbar">
           <span className="seg">
@@ -263,6 +300,9 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
       {dialog?.type === 'reinvite' && (
         <ReinviteDialog person={dialog.person} senderEmail={me.email} onCancel={() => setDialog(null)}
           onDone={(text, ok) => { setDialog(null); setNotice({ text, ok }); load(); }} />
+      )}
+      {dialog?.type === 'delete' && (
+        <DeletePersonDialog person={dialog.person} onCancel={() => setDialog(null)} onDelete={() => deletePerson(dialog.person.email)} />
       )}
       {dialog?.type === 'expiry' && (
         <ExpiryDialog

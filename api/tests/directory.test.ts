@@ -73,3 +73,76 @@ describe('GraphDirectory', () => {
       .rejects.toMatchObject({ code: 'unavailable' });
   });
 });
+
+/** A tenant with accounts as Graph returns them; GET filters by issuer and address like Graph does. */
+function tenantFake(users: { id: string; identities: { signInType: string; issuer: string; issuerAssignedId: string }[] }[], deleteStatus = 204) {
+  const calls: { method: string; url: string }[] = [];
+  const left = [...users];
+  const fake = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const method = init?.method ?? 'GET';
+    calls.push({ method, url: String(url) });
+    if (method === 'DELETE') {
+      const id = decodeURIComponent(String(url).split('/users/')[1] ?? '');
+      const index = left.findIndex((user) => user.id === id);
+      if (deleteStatus !== 204) return new Response('', { status: deleteStatus });
+      if (index < 0) return new Response('', { status: 404 });
+      left.splice(index, 1);
+      return new Response(null, { status: 204 });
+    }
+    const filter = decodeURIComponent(String(url).split('$filter=')[1] ?? '');
+    const [, address = '', issuer = ''] = /issuerAssignedId eq '(.*)' and c\/issuer eq '(.*)'\)/.exec(filter) ?? [];
+    const value = left.filter((user) => user.identities.some((identity) => identity.issuer === issuer
+      && identity.issuerAssignedId.toLowerCase() === address.replace(/''/g, "'").toLowerCase()));
+    return new Response(JSON.stringify({ value }), { status: 200 });
+  };
+  return { calls, left, fake: fake as typeof fetch };
+}
+
+const otp = (id: string, email: string) => ({ id, identities: [{ signInType: 'federated', issuer: 'mail', issuerAssignedId: email }] });
+const withPassword = (id: string, email: string) => ({ id, identities: [{ signInType: 'emailAddress', issuer: config.tenantDomain, issuerAssignedId: email }] });
+
+describe('GraphDirectory.removeGuest (S-82)', () => {
+  it('deletes the account with a one-time code and an older one with a password, and nobody else', async () => {
+    const { calls, left, fake } = tenantFake([otp('u1', 'kunde@example.com'), withPassword('u2', 'Kunde@example.com'), otp('u3', 'andere@example.com')]);
+    const directory = new GraphDirectory(config, credential, fake);
+    expect(await directory.removeGuest('kunde@example.com')).toBe('removed');
+    expect(left.map((user) => user.id)).toEqual(['u3']);
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'GET', 'DELETE', 'DELETE']);
+    expect(decodeURIComponent(calls[0]!.url)).toContain("c/issuer eq 'mail'");
+    expect(decodeURIComponent(calls[1]!.url)).toContain("c/issuer eq 'squershare.onmicrosoft.com'");
+    expect(calls[2]!.url).toBe('https://graph.microsoft.com/v1.0/users/u1');
+    // The address is only ever in the filter of a Graph query, never in the path.
+    expect(calls.filter((call) => call.method === 'DELETE').every((call) => !call.url.includes('example.com'))).toBe(true);
+  });
+
+  it('counts an address without an account as done, also the second time', async () => {
+    const { calls, fake } = tenantFake([otp('u1', 'kunde@example.com')]);
+    const directory = new GraphDirectory(config, credential, fake);
+    expect(await directory.removeGuest('niemand@example.com')).toBe('absent');
+    expect(await directory.removeGuest('kunde@example.com')).toBe('removed');
+    expect(await directory.removeGuest('kunde@example.com')).toBe('absent');
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(1);
+  });
+
+  it('counts an account that vanished in the meantime as deleted', async () => {
+    const { fake } = tenantFake([otp('u1', 'kunde@example.com')], 404);
+    expect(await new GraphDirectory(config, credential, fake).removeGuest('kunde@example.com')).toBe('removed');
+  });
+
+  it('never deletes an account of the tenant itself', async () => {
+    const adminAccount = { id: 'adm', identities: [{ signInType: 'userPrincipalName', issuer: config.tenantDomain, issuerAssignedId: 'chef@extern.example' }] };
+    const { calls, left, fake } = tenantFake([adminAccount]);
+    const directory = new GraphDirectory(config, credential, fake);
+    expect(await directory.removeGuest('chef@extern.example')).toBe('absent');
+    await expect(directory.removeGuest('admin@SquerShare.onmicrosoft.com')).rejects.toMatchObject({ code: 'invalid' });
+    expect(left).toHaveLength(1);
+    expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+  });
+
+  it('reports a directory that refuses or cannot be reached as unavailable', async () => {
+    const { fake } = tenantFake([otp('u1', 'kunde@example.com')], 403);
+    await expect(new GraphDirectory(config, credential, fake).removeGuest('kunde@example.com')).rejects.toMatchObject({ code: 'unavailable' });
+    const down = (async () => new Response('', { status: 503 })) as typeof fetch;
+    await expect(new GraphDirectory(config, credential, down).removeGuest('kunde@example.com')).rejects.toMatchObject({ code: 'unavailable' });
+  });
+});

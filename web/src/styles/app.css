@@ -437,3 +437,9 @@ table.details .sub-t { display: block; }
   .bar .spacer { display: none; }
   .sub-t.hit-place { white-space: normal; }
 }
+
+/* "Person löschen" (S-82): confirmation with what goes and what stays, retry in the notice */
+.delete-person-title { overflow-wrap: anywhere; }
+.delete-person-points { margin: 0 0 var(--space-3); padding-left: 1.2em; display: grid; gap: 4px; }
+.notice-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.notice-row > span { flex: 1; min-width: 12em; }

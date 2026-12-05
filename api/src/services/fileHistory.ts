@@ -4,6 +4,7 @@ import { sortEarlierFiles, variantOf, type EarlierFile } from '../domain/fileHis
 import type { Artifact, Principal } from '../domain/types.js';
 import type { VariantKey } from '../domain/variants.js';
 import { requireAccess, sortVariants, type AdminDeps } from './admin.js';
+import { recordActivity } from './activityLog.js';
 import { keepCurrentFile, pruneEarlierFiles } from './earlierFiles.js';
 
 /**
@@ -51,6 +52,7 @@ export async function restoreEarlierFile(
   await deps.store.putArtifact(updated);
   await deps.store.deleteEarlierFile(artifactId, entry.id);
   await pruneEarlierFiles(deps.store, artifactId, entry.key);
+  await recordActivity(deps, principal, 'version_restored', updated, { variant: entry.key, fileName: entry.fileName });
   return updated;
 }
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { issuerFor, mcpResourceUrl, mcpScopeUri, principalFromClaims, type McpAuthConfig } from '../src/domain/mcpAuth.js';
@@ -73,6 +74,9 @@ describe('MCP protocol', () => {
     const list = await handleRpc(deps, admin, rpc('tools/list')!);
     const names = list && 'result' in list ? (list.result as { tools: { name: string }[] }).tools.map((tool) => tool.name) : [];
     expect(names).toEqual(['list_artifacts', 'list_workspaces', 'get_artifact', 'create_artifact', 'update_artifact', 'upload_version', 'remove_version', 'list_versions', 'restore_version', 'change_grant_expiry', 'revoke_grant', 'delete_artifact', 'restore_artifact', 'list_trash', 'preview_link', 'list_activity', 'create_workspace', 'rename_workspace', 'set_workspace_default_expiry', 'create_folder', 'rename_folder', 'delete_folder', 'move_artifact', 'add_workspace_member', 'change_workspace_member_level', 'remove_workspace_member']);
+    // The text of the Claude skill names every tool, so Claude knows them without the connector's list.
+    const skill = readFileSync(new URL('../../skill/squer-share-export/SKILL.md', import.meta.url), 'utf8');
+    expect(names.filter((name) => !skill.includes(`\`${name}\``))).toEqual([]);
     expect(await handleRpc(deps, admin, parseRpc({ jsonrpc: '2.0', method: 'notifications/initialized' })!)).toBeUndefined();
     expect(parseRpc([{ jsonrpc: '2.0' }])).toBeUndefined();
   });

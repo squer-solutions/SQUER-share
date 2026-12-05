@@ -52,6 +52,7 @@ export class MemoryStore implements ShareStore {
   }
   async listAllGrants() { return [...this.grants.values()]; }
   async putGrant(grant: Grant) { this.grants.set(grant.id, { ...grant }); }
+  async deleteGrant(id: string) { this.grants.delete(id); }
 
   async addView(view: ViewEvent) { this.views.push({ ...view }); }
   async listViewsByArtifact(artifactId: string) { return this.views.filter((view) => view.artifactId === artifactId); }
@@ -62,6 +63,9 @@ export class MemoryStore implements ShareStore {
     return this.invitations.filter((item) => item.artifactId === artifactId);
   }
   async listAllInvitations() { return [...this.invitations]; }
+  async deleteInvitationsByGrant(artifactId: string, grantId: string) {
+    this.invitations = this.invitations.filter((item) => item.artifactId !== artifactId || item.grantId !== grantId);
+  }
 
   private inScope(event: ActivityEvent, scope: ActivityScope): boolean {
     const own = scopeOf(event);

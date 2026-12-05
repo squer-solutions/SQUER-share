@@ -307,6 +307,14 @@ export interface BulkResult {
   skipped: number;
 }
 
+/** Answer of "Person löschen" (api/src/services/personDelete.ts). */
+export interface PersonDeleted {
+  removedGrants: number;
+  artifacts: number;
+  /** "failed": the grants are gone, but the account could not be deleted; the call can be repeated. */
+  account: 'removed' | 'absent' | 'failed';
+}
+
 export interface Me {
   provider: string;
   email: string;

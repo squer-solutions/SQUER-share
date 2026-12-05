@@ -1,6 +1,6 @@
 import { isInternal, workspaceLevel } from '../domain/access.js';
 import { ShareError } from '../domain/errors.js';
-import { isDefaultExpiry } from '../domain/expiry.js';
+import { isDefaultExpiry, storedDefaultExpiry } from '../domain/expiry.js';
 import { isValidEmail, normalizeEmail } from '../domain/grants.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ArtifactMember, DefaultExpiry, Folder, MemberLevel, Principal, Workspace } from '../domain/types.js';
@@ -128,7 +128,13 @@ export async function setWorkspaceDefaultExpiry(
 ): Promise<Workspace> {
   const workspace = await requireWorkspace(deps.store, principal, id, 'edit');
   if (!isDefaultExpiry(defaultExpiry)) throw new ShareError('invalid', 'default expiry must be 1 to 730 days, unlimited or null');
-  return save(deps, principal, workspace, { defaultExpiry });
+  const updated = await save(deps, principal, workspace, { defaultExpiry });
+  if (updated.defaultExpiry !== workspace.defaultExpiry) {
+    await recordActivity(deps, principal, 'workspace_default_expiry_changed', { workspaceId: id }, {
+      from: storedDefaultExpiry(workspace.defaultExpiry), to: storedDefaultExpiry(updated.defaultExpiry),
+    });
+  }
+  return updated;
 }
 
 /**

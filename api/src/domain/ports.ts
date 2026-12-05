@@ -25,6 +25,8 @@ export interface ShareStore {
   listGrantsByEmail(email: string): Promise<Grant[]>;
   putGrant(grant: Grant): Promise<void>;
   listAllGrants(): Promise<Grant[]>;
+  /** Removes one grant for good; only when an admin deletes the external person (S-82). Idempotent. */
+  deleteGrant(id: string): Promise<void>;
 
   addView(view: ViewEvent): Promise<void>;
   listViewsByArtifact(artifactId: string): Promise<ViewEvent[]>;
@@ -33,6 +35,8 @@ export interface ShareStore {
   addInvitation(invitation: Invitation): Promise<void>;
   listInvitationsByArtifact(artifactId: string): Promise<Invitation[]>;
   listAllInvitations(): Promise<Invitation[]>;
+  /** Removes the invitation records of one grant for good (S-82). Idempotent. */
+  deleteInvitationsByGrant(artifactId: string, grantId: string): Promise<void>;
 
   /** Activity log (S-70), append-only: events are added and read, never changed. */
   addActivity(event: ActivityEvent): Promise<void>;
@@ -87,6 +91,11 @@ export interface ShareStore {
 export interface GuestDirectory {
   /** Makes sure an account with this e-mail address exists; idempotent. */
   ensureGuest(email: string): Promise<'existing' | 'created'>;
+  /**
+   * Deletes the account of an external person in the External ID tenant (S-82). An address without
+   * an account counts as done ('absent'), so the call is idempotent. Never touches the SQUER tenant.
+   */
+  removeGuest(email: string): Promise<'removed' | 'absent'>;
 }
 
 export interface Clock {

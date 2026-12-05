@@ -46,6 +46,10 @@ describe('activity log in the display', () => {
     expect(line('version_replaced', { variant: 'en-mobile', fileName: 'pitch.html' })).toBe('Fassung English · Handy ersetzt (pitch.html)');
     expect(line('artifact_texts_changed', { fields: ['title', 'descriptionEn'] })).toBe('Texte geändert: Titel, Beschreibung (EN)');
     expect(line('grant_revoked', { email: 'kunde@example.com' }, 'en')).toBe('Access of kunde@example.com revoked');
+    expect(line('version_restored', { variant: 'de-desktop', fileName: 'v1.html' })).toBe('Frühere Datei der Fassung Deutsch · Desktop wiederhergestellt (v1.html)');
+    expect(line('workspace_default_expiry_changed', { from: '', to: '90' })).toBe('Standard-Ablauf für externe Freigaben geändert: nicht festgelegt → 90 Tage');
+    expect(line('workspace_default_expiry_changed', { from: '7', to: 'unlimited' }, 'en')).toBe('Default expiry for external grants changed: 7 days → unlimited');
+    expect(line('grant_removed', { email: 'kunde@example.com' })).toBe('Person gelöscht: Freigabe für kunde@example.com entfernt');
   });
 
   it('shows a kind it does not know instead of failing', () => {

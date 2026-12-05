@@ -4,6 +4,7 @@ import { deps } from '../platform/deps.js';
 import { INTERNAL, json, readJson, withRole } from '../platform/http.js';
 import { usersPage } from '../services/overview.js';
 import * as people from '../services/people.js';
+import { deletePerson } from '../services/personDelete.js';
 
 /**
  * The page "Benutzer": externals and internal people with access to artifacts the caller may see.
@@ -59,5 +60,19 @@ app.http('peopleRemoveMember', {
   handler: withRole(INTERNAL, async ({ request, principal }) => {
     const input = await readJson(request, personRef);
     return json(200, await people.removeFromAll(deps(), principal, input.email));
+  }),
+});
+
+/**
+ * "Person löschen" (S-82): removes an external person for good, admins only (checked in the
+ * service). The address travels in the body, never in a URL.
+ */
+app.http('peopleDelete', {
+  methods: ['POST'],
+  route: 'manage/people/delete',
+  authLevel: 'anonymous',
+  handler: withRole(INTERNAL, async ({ request, principal }) => {
+    const input = await readJson(request, personRef);
+    return json(200, await deletePerson(deps(), principal, input.email));
   }),
 });

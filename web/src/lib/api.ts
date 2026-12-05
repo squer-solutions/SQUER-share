@@ -1,6 +1,6 @@
 import type {
   ActivityPage, Artifact, ArtifactDetails, ArtifactHit, ArtifactSort, ArtifactSummary, BulkResult, DefaultExpiry, Device, EarlierFile, EarlierFilePreview, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
-  MemberLevel, OpenedArtifact, Page, Sidebar, TrashItem, UsersPage, VariantKey, Workspace,
+  MemberLevel, OpenedArtifact, Page, PersonDeleted, Sidebar, TrashItem, UsersPage, VariantKey, Workspace,
 } from './types.js';
 
 export class ApiError extends Error {
@@ -160,4 +160,6 @@ export const peopleApi = {
   changeExpiry: (email: string, expiresAt: string | null) => call<BulkResult>('POST', '/api/manage/people/expiry', { email, expiresAt }),
   extend: (email: string, days: 30 | 90) => call<BulkResult>('POST', '/api/manage/people/extend', { email, days }),
   removeMember: (email: string) => call<BulkResult>('POST', '/api/manage/people/remove-member', { email }),
+  /** Admins only: removes an external person for good, every grant and then the account (S-82). */
+  deletePerson: (email: string) => call<PersonDeleted>('POST', '/api/manage/people/delete', { email }),
 };

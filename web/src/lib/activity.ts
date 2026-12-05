@@ -5,7 +5,7 @@ import type { ActivityEvent } from './types.js';
 type Translate = (key: TextKey, values?: Record<string, string | number>) => string;
 
 /** How a kind of the API (api/src/domain/activity.ts) is shown: its icon and what from/to mean. */
-type Values = 'level' | 'expiry' | 'place' | 'folder' | 'plain';
+type Values = 'level' | 'expiry' | 'place' | 'folder' | 'period' | 'plain';
 
 const KINDS: Record<string, { icon: IconName; values: Values }> = {
   artifact_created: { icon: 'plus', values: 'plain' },
@@ -19,15 +19,18 @@ const KINDS: Record<string, { icon: IconName; values: Values }> = {
   version_uploaded: { icon: 'upload', values: 'plain' },
   version_replaced: { icon: 'upload', values: 'plain' },
   version_removed: { icon: 'close', values: 'plain' },
+  version_restored: { icon: 'restore', values: 'plain' },
   member_added: { icon: 'people', values: 'level' },
   member_level_changed: { icon: 'people', values: 'level' },
   member_removed: { icon: 'people', values: 'level' },
   grant_created: { icon: 'globe', values: 'expiry' },
   grant_expiry_changed: { icon: 'globe', values: 'expiry' },
   grant_revoked: { icon: 'close', values: 'plain' },
+  grant_removed: { icon: 'trash', values: 'plain' },
   invitation_recorded: { icon: 'link', values: 'plain' },
   workspace_created: { icon: 'workspace', values: 'plain' },
   workspace_renamed: { icon: 'edit', values: 'plain' },
+  workspace_default_expiry_changed: { icon: 'globe', values: 'period' },
   workspace_member_added: { icon: 'people', values: 'level' },
   workspace_member_changed: { icon: 'people', values: 'level' },
   workspace_member_removed: { icon: 'people', values: 'level' },
@@ -45,11 +48,16 @@ function keyed(t: Translate, prefix: string, value: string): string {
   return isTextKey(key) ? t(key) : value;
 }
 
-/** An old or new value as text: a level by its name, an end as a date, an empty place by its name. */
+/** An old or new value as text: a level by its name, an end as a date, an empty place by its name, a default expiry as a period. */
 function shown(t: Translate, language: Language, values: Values, value: string, short: boolean): string {
   if (values === 'level') return keyed(t, 'memberAccess_', value);
   if (values === 'place') return value === '' ? t('activityPrivate') : value;
   if (values === 'folder') return value === '' ? t('activityTopLevel') : value;
+  if (values === 'period') {
+    if (value === '') return t('activityNotSet');
+    if (value === 'unlimited') return t('activityUnlimited');
+    return /^\d+$/.test(value) ? t('grantDays', { days: Number(value) }) : value;
+  }
   if (values === 'expiry') {
     if (value === '') return t('activityUnlimited');
     if (!Number.isFinite(Date.parse(value))) return value;

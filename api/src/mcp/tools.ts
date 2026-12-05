@@ -265,7 +265,7 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'list_activity',
     title: 'List activity',
-    description: 'Lists who did what, newest first. With artifactId: the history of one artifact (created, texts changed, versions uploaded, replaced or removed, deactivated, moved, deleted, restored, internal members, grants to recipients, invitations). With workspaceId: the history of the workspace itself (name, members, folders). Each entry has at, actor (address of the person), kind and detail (e.g. email of the person concerned, from/to for old and new value). Views by recipients are not here; they are in get_artifact. "next" is not null when older entries exist: pass it as after.',
+    description: 'Lists who did what, newest first. With artifactId: the history of one artifact (created, texts changed, versions uploaded, replaced, removed or restored from an earlier file, deactivated, moved, deleted, restored, internal members, grants to recipients, invitations). With workspaceId: the history of the workspace itself (name, default expiry, members, folders). Each entry has at, actor (address of the person), kind and detail (e.g. email of the person concerned, from/to for old and new value). Views by recipients are not here; they are in get_artifact. "next" is not null when older entries exist: pass it as after.',
     input: z.object({
       artifactId: artifactId.optional(),
       workspaceId: z.uuid().optional().describe('ID of a workspace, from list_workspaces'),

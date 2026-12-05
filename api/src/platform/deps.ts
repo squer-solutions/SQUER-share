@@ -27,6 +27,7 @@ const systemIds: Ids = {
 /** Without its settings no account can be created, so nothing can be shared (S-2). */
 const unconfiguredDirectory: GuestDirectory = {
   ensureGuest: async () => { throw new ShareError('unavailable', 'guest directory not configured'); },
+  removeGuest: async () => { throw new ShareError('unavailable', 'guest directory not configured'); },
 };
 
 function guestDirectory(config: Config): GuestDirectory {

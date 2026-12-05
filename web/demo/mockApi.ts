@@ -12,6 +12,7 @@ import { inspectFile } from '../../api/src/domain/inspect.js';
 import { inspectionOf } from '../../api/src/domain/inspection.js';
 import type { VariantKey } from '../../api/src/domain/variants.js';
 import * as members from '../../api/src/services/members.js';
+import { deletePerson } from '../../api/src/services/personDelete.js';
 import * as trash from '../../api/src/services/trash.js';
 import * as workspaces from '../../api/src/services/workspaces.js';
 import { fileForTicket } from '../../api/src/services/content.js';
@@ -263,7 +264,7 @@ const optionalId = (value: unknown) => (typeof value === 'string' && value !== '
 const levelOf = (value: unknown) => (value === 'edit' ? 'edit' as const : value === 'share' ? 'share' as const : 'read' as const);
 
 /** ?limit=&after= of the activity log; the services clamp the limit. */
-function pageOf(url: URL): { limit: number | undefined; after: string | undefined } {
+function activityPageOf(url: URL): { limit: number | undefined; after: string | undefined } {
   const limit = Number(url.searchParams.get('limit'));
   return { limit: Number.isFinite(limit) && limit > 0 ? limit : undefined, after: url.searchParams.get('after') ?? undefined };
 }
@@ -298,9 +299,10 @@ async function workspaceRoute(method: string, url: URL, me: Principal, body: Rec
       parentId: 'parentId' in body ? optionalId(body.parentId) : undefined,
     }));
   }
-  if (sub === 'activity') return respond(200, await workspaceActivity(deps, me, id, pageOf(url)));
+  if (sub === 'activity') return respond(200, await workspaceActivity(deps, me, id, activityPageOf(url)));
   return respond(404, { error: 'not_found' });
 }
+
 /** Search text, limit and cursor as the real routes read them (contracts/schemas.ts); the services clamp the limit. */
 function pageOf(read: (name: string) => unknown): { q: string | undefined; limit: number | undefined; cursor: string | undefined } {
   const limit = Number(read('limit') ?? Number.NaN);
@@ -352,6 +354,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (path === '/api/manage/people/revoke') return respond(200, await people.revokeAllGrants(deps, me, str(body.email)));
     if (path === '/api/manage/people/expiry') return respond(200, await people.changeAllExpiries(deps, me, str(body.email), expiry(body.expiresAt)));
     if (path === '/api/manage/people/extend') return respond(200, await people.extendExpiring(deps, me, str(body.email), body.days === 90 ? 90 : 30));
+    if (path === '/api/manage/people/delete') return respond(200, await deletePerson(deps, me, str(body.email)));
     if (path === '/api/manage/people/remove-member') return respond(200, await people.removeFromAll(deps, me, str(body.email)));
     if (path === '/api/manage/trash') return respond(200, { items: await trash.listTrash(deps, me) });
     if (path.startsWith('/api/manage/workspaces')) return workspaceRoute(method, url, me, body);
@@ -379,7 +382,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
     if (sub === 'trash') {
       return respond(200, method === 'DELETE' ? await trash.restoreFromTrash(deps, me, id) : await trash.moveToTrash(deps, me, id));
     }
-    if (sub === 'activity') return respond(200, await artifactActivity(deps, me, id, pageOf(url)));
+    if (sub === 'activity') return respond(200, await artifactActivity(deps, me, id, activityPageOf(url)));
     if (sub === 'owner') return respond(200, await admin.changeOwner(deps, me, id, str(body.email)));
     if (sub === 'place') {
       return respond(200, await workspaces.moveArtifact(deps, me, id, { workspaceId: optionalId(body.workspaceId), folderId: optionalId(body.folderId) }));
@@ -412,7 +415,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       return respond(200, { contentUrl: await resolveContent(await admin.previewTicket(deps, me, id, variant)) });
     }
     if (sub === 'grants' && !grantId) {
-      return respond(201, await admin.grantAccess(deps, me, id, { email: str(body.email), expiresAt: expiry(body.expiresAt) }));
+      return respond(201, await admin.grantAccess(deps, me, id, { email: str(body.email), expiresAt: 'expiresAt' in body ? expiry(body.expiresAt) : undefined }));
     }
     if (sub === 'grants' && grantId && tail === 'invitations') return respond(201, await admin.recordInvitation(deps, me, id, grantId));
     if (sub === 'grants' && grantId && method === 'DELETE') return respond(200, await admin.revokeGrant(deps, me, id, grantId));
