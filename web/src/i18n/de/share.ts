@@ -194,10 +194,8 @@ export const share = {
   detailLinkManual: 'Link zum Kopieren: {link}',
 
   // Sign-in that picks the way itself, "no access" with a next step, list of externals (S-60 to S-62)
-  loginEmailLabel: 'E-Mail-Adresse',
-  loginContinue: 'Weiter',
-  loginEmailInvalid: 'Bitte geben Sie eine gültige E-Mail-Adresse ein.',
-  loginNextStep: 'Wir leiten Sie anhand der Adresse zur passenden Anmeldung weiter. Dort geben Sie die Adresse noch einmal ein.',
+  loginGuestButton: 'Mit E-Mail-Code anmelden',
+  loginNextStep: 'Im nächsten Schritt geben Sie Ihre E-Mail-Adresse ein und erhalten den Code per Mail.',
   loginStaffQuestion: 'Sie sind SQUER-Mitarbeiter*in?',
   loginStaffLink: 'Direkt mit SQUER-Konto anmelden',
   youAreSignedInAs: 'Sie sind angemeldet als',

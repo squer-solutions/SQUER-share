@@ -55,10 +55,8 @@ function Demo() {
       // Like the real sign-in and sign-out: back to the page the link names.
       const target = query.get('post_login_redirect_uri') ?? query.get('post_logout_redirect_uri') ?? undefined;
       if (href.startsWith('/.auth/login/externalid')) {
-        // The address typed on the sign-in page becomes the external person of the demo.
-        const typed = document.querySelector<HTMLInputElement>('.login-form input[name="email"]')?.value.trim().toLowerCase() ?? '';
-        const known = VIEWS.find((item) => item.guest === typed);
-        show(known ?? { role: 'guest', label: `Extern: ${typed}`, start: '/', guest: typed || DEMO_GUEST.email }, target);
+        // The demo has no sign-in service: the sample external person signs in.
+        show(VIEWS.find((item) => item.guest === DEMO_GUEST.email) ?? { role: 'guest', label: `Extern: ${DEMO_GUEST.email}`, start: '/', guest: DEMO_GUEST.email }, target);
       } else if (href.startsWith('/.auth/login/aad')) {
         show(EMPLOYEE, target);
       } else {
