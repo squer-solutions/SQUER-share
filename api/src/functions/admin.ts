@@ -1,9 +1,9 @@
 import { app, type HttpRequest } from '@azure/functions';
-import { changeGrant, changeOwner, createArtifact, createGrant, id, listFilter, member, openRequest, place, updateArtifact, variant } from '../contracts/schemas.js';
+import { artifactListQuery, changeGrant, changeOwner, createArtifact, createGrant, id, listFilter, member, openRequest, place, updateArtifact, variant } from '../contracts/schemas.js';
 import { MAX_FILE_BYTES } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { deps } from '../platform/deps.js';
-import { INTERNAL, json, readJson, withRole } from '../platform/http.js';
+import { INTERNAL, json, readJson, readQuery, withRole } from '../platform/http.js';
 import * as admin from '../services/admin.js';
 import * as members from '../services/members.js';
 import * as trash from '../services/trash.js';
@@ -41,7 +41,8 @@ app.http('adminArtifacts', {
   authLevel: 'anonymous',
   handler: withRole(INTERNAL, async ({ request, principal }) => {
     if (request.method === 'GET') {
-      return json(200, { items: await admin.listArtifacts(deps(), principal, listPlace(request)) });
+      // Optional q, limit, cursor and sort (S-79, S-80); the answer carries items, nextCursor and total.
+      return json(200, await admin.listArtifactsPage(deps(), principal, listPlace(request), readQuery(request, artifactListQuery)));
     }
     const input = await readJson(request, createArtifact);
     return json(201, await admin.createArtifact(deps(), principal, input));

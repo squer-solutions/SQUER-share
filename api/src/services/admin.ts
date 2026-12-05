@@ -6,10 +6,12 @@ import { inspectFile } from '../domain/inspect.js';
 import { keepCurrentFile, pruneEarlierFiles } from './earlierFiles.js';
 import { inspectionOf, worstLevel } from '../domain/inspection.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
+import { paginate, type Page, type PageRequest, type Position } from '../domain/paging.js';
+import { matchesSearch, normalizeText, searchTerms } from '../domain/search.js';
 import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js';
-import type { Artifact, ArtifactVariant, DefaultExpiry, FindingLevel, Grant, Invitation, Principal, ViewEvent, Workspace } from '../domain/types.js';
+import type { Artifact, ArtifactVariant, DefaultExpiry, FindingLevel, Folder, Grant, Invitation, Principal, ViewEvent, Workspace } from '../domain/types.js';
 import { VARIANT_KEYS, type VariantKey } from '../domain/variants.js';
-import { folderPath } from '../domain/workspaces.js';
+import { folderPath, subtreeIds } from '../domain/workspaces.js';
 import { recordActivity } from './activityLog.js';
 
 export interface AdminDeps {
@@ -132,25 +134,98 @@ export function inPlace(
   return artifact.workspaceId === place.workspaceId && artifact.folderId === place.folderId;
 }
 
+/** updated: last change first (default). title: German title from A to Z, ignoring case and diacritics. */
+export type ArtifactSort = 'updated' | 'title';
+
+export interface ListOptions extends PageRequest {
+  /**
+   * Search text: every word must occur in the German or English title or description or in a file
+   * name (domain/search.ts). With a search text a workspace place covers the folder and everything
+   * below it (the whole workspace for its top level); without one it is exactly that level.
+   */
+  q?: string | undefined;
+  sort?: ArtifactSort | undefined;
+  /** false leaves out deactivated artifacts. */
+  includeArchived?: boolean | undefined;
+}
+
+/** Where a listed artifact lies, for display: the workspace and the folder names from the top level down. */
+export interface ListedPlace {
+  workspaceId: string;
+  workspaceName: string;
+  folders: string[];
+}
+
+/** A row of a list or of a search result; place is null in a private space. */
+export interface ArtifactHit extends ArtifactSummary {
+  place: ListedPlace | null;
+}
+
+/** The fields a search looks into. */
+export function searchFields(artifact: Artifact): string[] {
+  return [artifact.title, artifact.titleEn, artifact.description, artifact.descriptionEn, ...artifact.variants.map((item) => item.fileName)];
+}
+
+function positionOf(artifact: Artifact, sort: ArtifactSort): Position {
+  return { key: sort === 'title' ? normalizeText(artifact.title) : artifact.updatedAt, id: artifact.id };
+}
+
 /**
- * Artifacts outside the trash that the person may see, by place. A workspace the person may not
- * see answers not_found, like an unknown one.
+ * One page of the artifacts outside the trash that the person may see, by place, optionally
+ * narrowed by a search text (S-79, S-80). There is no index: every call reads all artifacts and
+ * workspaces, keeps what accessOf lets the person see, then matches, sorts and cuts the page here;
+ * grants and views are read only for the rows of the page. Rows, total and cursor therefore never
+ * contain or count an artifact without the right to view. A workspace the person may not see
+ * answers not_found, like an unknown one.
  */
-export async function listArtifacts(deps: AdminDeps, principal: Principal, place: ListPlace = 'all'): Promise<ArtifactSummary[]> {
+export async function listArtifactsPage(
+  deps: AdminDeps, principal: Principal, place: ListPlace = 'all', options: ListOptions = {},
+): Promise<Page<ArtifactHit>> {
   const now = deps.clock.now();
+  const terms = searchTerms(options.q);
+  const sort = options.sort ?? 'updated';
+  // Folders a search inside a workspace covers; null means the whole workspace.
+  let below: Set<string> | null = null;
   if (typeof place !== 'string') {
     const wanted = await deps.store.getWorkspace(place.workspaceId);
     if (workspaceLevel(principal, wanted) === null) throw new ShareError('not_found', 'workspace not found');
+    if (terms.length > 0 && place.folderId !== null) {
+      below = new Set(subtreeIds(await deps.store.listFolders(place.workspaceId), place.folderId));
+    }
   }
-  const result: ArtifactSummary[] = [];
-  for (const { artifact, access, workspace } of await artifactsWithAccess(deps.store, principal)) {
-    if (artifact.deletedAt !== null || !inPlace(place, principal, artifact, access, workspace)) continue;
+  const visible = (await artifactsWithAccess(deps.store, principal)).filter(({ artifact, access, workspace }) => {
+    // The right to view comes first; nothing below ever sees an artifact without it.
+    if (artifact.deletedAt !== null || !access.view) return false;
+    if (options.includeArchived === false && artifact.archivedAt !== null) return false;
+    if (terms.length === 0 || typeof place === 'string') {
+      if (!inPlace(place, principal, artifact, access, workspace)) return false;
+    } else {
+      if (artifact.workspaceId !== place.workspaceId) return false;
+      if (below !== null && (artifact.folderId === null || !below.has(artifact.folderId))) return false;
+    }
+    return matchesSearch(terms, searchFields(artifact));
+  });
+  const page = paginate(visible, ({ artifact }) => positionOf(artifact, sort), sort, sort === 'title' ? 'asc' : 'desc', options);
+  const folders = new Map<string, Folder[]>();
+  const items: ArtifactHit[] = [];
+  for (const { artifact, access, workspace } of page.items) {
     const grants = await deps.store.listGrantsByArtifact(artifact.id);
     const views = await deps.store.listViewsByArtifact(artifact.id);
     const activeGrants = grants.filter((grant) => grantStatus(grant, now) === 'active').length;
-    result.push({ ...artifact, ...summarize(artifact.variants), activeGrants, grants: grants.length, views: views.length, access });
+    if (workspace && !folders.has(workspace.id)) folders.set(workspace.id, await deps.store.listFolders(workspace.id));
+    const listed: ListedPlace | null = workspace ? {
+      workspaceId: workspace.id,
+      workspaceName: workspace.name,
+      folders: folderPath(folders.get(workspace.id) ?? [], artifact.folderId).map((folder) => folder.name),
+    } : null;
+    items.push({ ...artifact, ...summarize(artifact.variants), activeGrants, grants: grants.length, views: views.length, access, place: listed });
   }
-  return result.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return { items, nextCursor: page.nextCursor, total: page.total };
+}
+
+/** Every artifact of a place in one list, last change first; for callers that need all of them. */
+export async function listArtifacts(deps: AdminDeps, principal: Principal, place: ListPlace = 'all'): Promise<ArtifactHit[]> {
+  return (await listArtifactsPage(deps, principal, place)).items;
 }
 
 export interface ArtifactTexts {

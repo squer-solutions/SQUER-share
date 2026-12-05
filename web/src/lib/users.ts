@@ -1,16 +1,7 @@
-import type { UserFilter } from './routes.js';
-import type { Access, ArtifactMember, ExternalAccess, MemberLevel, PersonStatus, UserPerson } from './types.js';
+import type { Access, ArtifactMember, ExternalAccess, MemberLevel, UserPerson } from './types.js';
 
-/** The three choices of the status filter; "expiring" people are active. */
+/** The three choices of the status filter; "expiring" people are active. The API filters (usersPage). */
 export type StatusFilter = 'active' | 'expired' | 'revoked';
-
-export interface UserQuery {
-  kind: UserFilter;
-  /** Free text: matches the address (so also the name part and the domain) and the titles of the person's artifacts. */
-  search: string;
-  /** Null shows every status. */
-  status: StatusFilter | null;
-}
 
 export function userKey(person: Pick<UserPerson, 'kind' | 'email'>): string {
   return `${person.kind}:${person.email}`;
@@ -33,29 +24,6 @@ export function initials(email: string): string {
   const [first = '', second = ''] = parts;
   const letters = second ? `${first.charAt(0)}${second.charAt(0)}` : first.slice(0, 2);
   return letters.toUpperCase() || '?';
-}
-
-function statusMatches(status: PersonStatus, wanted: StatusFilter | null): boolean {
-  if (wanted === null) return true;
-  return wanted === 'active' ? status === 'active' || status === 'expiring' : status === wanted;
-}
-
-function searchMatches(person: UserPerson, search: string): boolean {
-  const needle = search.trim().toLowerCase();
-  if (needle === '' || person.email.includes(needle)) return true;
-  return [...person.grants, ...person.memberships].some((item) => item.artifactTitle.toLowerCase().includes(needle));
-}
-
-/** The loaded list, narrowed by kind, search and status. Nothing is fetched for a filter. */
-export function filterUsers(people: readonly UserPerson[], query: UserQuery): UserPerson[] {
-  return people.filter((person) => (query.kind === 'all' || person.kind === query.kind)
-    && searchMatches(person, query.search) && statusMatches(person.status, query.status));
-}
-
-/** Numbers for the switch "Alle n / Extern n / Intern n". */
-export function countUsers(people: readonly UserPerson[]): Record<UserFilter, number> {
-  const external = people.filter((person) => person.kind === 'external').length;
-  return { all: people.length, external, internal: people.length - external };
 }
 
 /** Grants the signed-in person may revoke: not revoked yet, on an artifact they may share. */

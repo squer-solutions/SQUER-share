@@ -1,6 +1,6 @@
 import type {
-  ActivityPage, Artifact, ArtifactDetails, ArtifactSummary, BulkResult, DefaultExpiry, Device, EarlierFile, EarlierFilePreview, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
-  MemberLevel, OpenedArtifact, Sidebar, TrashItem, UserPerson, VariantKey, Workspace,
+  ActivityPage, Artifact, ArtifactDetails, ArtifactHit, ArtifactSort, ArtifactSummary, BulkResult, DefaultExpiry, Device, EarlierFile, EarlierFilePreview, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
+  MemberLevel, OpenedArtifact, Page, Sidebar, TrashItem, UsersPage, VariantKey, Workspace,
 } from './types.js';
 
 export class ApiError extends Error {
@@ -60,17 +60,48 @@ export interface PlaceInput {
   folderId: string | null;
 }
 
+/** What a paged artifact list asks for; with a search text a workspace is searched with all its folders. */
+export interface ArtifactQuery {
+  place: ListFilter | { workspaceId: string; folderId: string | null };
+  q?: string;
+  sort?: ArtifactSort;
+  limit: number;
+  cursor?: string;
+}
+
+function artifactQuery(query: ArtifactQuery): string {
+  const params = new URLSearchParams();
+  if (typeof query.place === 'string') {
+    params.set('filter', query.place);
+  } else {
+    params.set('workspace', query.place.workspaceId);
+    if (query.place.folderId) params.set('folder', query.place.folderId);
+  }
+  if (query.q) params.set('q', query.q);
+  if (query.sort) params.set('sort', query.sort);
+  params.set('limit', String(query.limit));
+  if (query.cursor) params.set('cursor', query.cursor);
+  return params.toString();
+}
+
+/** Search and filters of the page "Benutzer"; sent in the body, because they can hold addresses. */
+export interface UsersQuery {
+  q?: string;
+  kind: 'all' | 'external' | 'internal';
+  status?: 'active' | 'expired' | 'revoked';
+  limit: number;
+  cursor?: string;
+}
+
 const workspaceBase = (id: string) => `/api/manage/workspaces/${encodeURIComponent(id)}`;
 const pageQuery = (limit: number, after?: string) => `?limit=${limit}${after ? `&after=${encodeURIComponent(after)}` : ''}`;
 
 export const adminApi = {
+  /** The whole list in one answer, for the dialogs that offer every artifact to choose from. */
   list: (filter: ListFilter = 'all') =>
     call<{ items: ArtifactSummary[] }>('GET', `/api/manage/artifacts?filter=${filter}`).then((data) => data.items),
-  /** One level of a workspace: its top level or one folder. */
-  listIn: (workspaceId: string, folderId: string | null) =>
-    call<{ items: ArtifactSummary[] }>('GET',
-      `/api/manage/artifacts?workspace=${encodeURIComponent(workspaceId)}${folderId ? `&folder=${encodeURIComponent(folderId)}` : ''}`,
-    ).then((data) => data.items),
+  /** One page of a place, searched and sorted by the API; rows carry the place they lie in. */
+  page: (query: ArtifactQuery) => call<Page<ArtifactHit>>('GET', `/api/manage/artifacts?${artifactQuery(query)}`),
   create: (texts: ArtifactTexts, place?: PlaceInput) => call<Artifact>('POST', '/api/manage/artifacts', { ...texts, ...place }),
   move: (id: string, place: PlaceInput) => call<Artifact>('PUT', `${base(id)}/place`, place),
   sidebar: () => call<Sidebar>('GET', '/api/manage/workspaces'),
@@ -115,7 +146,8 @@ export const adminApi = {
   moveToTrash: (id: string) => call<Artifact>('POST', `${base(id)}/trash`),
   restore: (id: string) => call<Artifact>('DELETE', `${base(id)}/trash`),
   trash: () => call<{ items: TrashItem[] }>('GET', '/api/manage/trash').then((data) => data.items),
-  users: () => call<{ items: UserPerson[] }>('GET', '/api/manage/overview/users').then((data) => data.items),
+  /** One page of the people with access, searched and filtered by the API. */
+  usersPage: (query: UsersQuery) => call<UsersPage>('POST', '/api/manage/overview/users', query),
   /** Activity log of an artifact or a workspace, newest first; "after" is the "next" of the page before. */
   activity: (id: string, limit: number, after?: string) => call<ActivityPage>('GET', `${base(id)}/activity${pageQuery(limit, after)}`),
   workspaceActivity: (id: string, limit: number, after?: string) =>

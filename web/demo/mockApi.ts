@@ -16,7 +16,7 @@ import * as trash from '../../api/src/services/trash.js';
 import * as workspaces from '../../api/src/services/workspaces.js';
 import { fileForTicket } from '../../api/src/services/content.js';
 import { listForGuest, openArtifact } from '../../api/src/services/guest.js';
-import { usersOverview } from '../../api/src/services/overview.js';
+import { usersPage, type UsersQuery } from '../../api/src/services/overview.js';
 import * as people from '../../api/src/services/people.js';
 import { openForInternal } from '../../api/src/services/viewer.js';
 import { parseVariant } from '../../api/src/domain/variants.js';
@@ -301,6 +301,25 @@ async function workspaceRoute(method: string, url: URL, me: Principal, body: Rec
   if (sub === 'activity') return respond(200, await workspaceActivity(deps, me, id, pageOf(url)));
   return respond(404, { error: 'not_found' });
 }
+/** Search text, limit and cursor as the real routes read them (contracts/schemas.ts); the services clamp the limit. */
+function pageOf(read: (name: string) => unknown): { q: string | undefined; limit: number | undefined; cursor: string | undefined } {
+  const limit = Number(read('limit') ?? Number.NaN);
+  return {
+    q: str(read('q')).trim() || undefined,
+    limit: Number.isFinite(limit) ? limit : undefined,
+    cursor: str(read('cursor')) || undefined,
+  };
+}
+
+function usersQueryOf(body: Record<string, unknown>): UsersQuery {
+  const { kind, status } = body;
+  return {
+    ...pageOf((name) => body[name]),
+    kind: kind === 'external' || kind === 'internal' ? kind : 'all',
+    status: status === 'active' || status === 'expired' || status === 'revoked' ? status : undefined,
+  };
+}
+
 // Matches the zod defaults of the real API; the demo skips the schema check.
 const expiry = (value: unknown) => (typeof value === 'string' ? value : null);
 
@@ -329,7 +348,7 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
   if (path.startsWith('/api/manage/')) {
     if (me.provider !== 'aad' || !(me.roles.includes('share_admin') || me.roles.includes('employee'))) return respond(403, { error: 'forbidden' });
     const body = await readBody(init);
-    if (path === '/api/manage/overview/users') return respond(200, { items: await usersOverview(store, clock, me) });
+    if (path === '/api/manage/overview/users') return respond(200, await usersPage(store, clock, me, method === 'POST' ? usersQueryOf(body) : {}));
     if (path === '/api/manage/people/revoke') return respond(200, await people.revokeAllGrants(deps, me, str(body.email)));
     if (path === '/api/manage/people/expiry') return respond(200, await people.changeAllExpiries(deps, me, str(body.email), expiry(body.expiresAt)));
     if (path === '/api/manage/people/extend') return respond(200, await people.extendExpiring(deps, me, str(body.email), body.days === 90 ? 90 : 30));
@@ -342,7 +361,10 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       const wanted: admin.ListPlace = workspaceId
         ? { workspaceId, folderId: optionalId(url.searchParams.get('folder')) }
         : filter === 'mine' || filter === 'shared' ? filter : 'all';
-      if (method === 'GET') return respond(200, { items: await admin.listArtifacts(deps, me, wanted) });
+      if (method === 'GET') {
+        const sort = url.searchParams.get('sort') === 'title' ? 'title' as const : 'updated' as const;
+        return respond(200, await admin.listArtifactsPage(deps, me, wanted, { ...pageOf((name) => url.searchParams.get(name)), sort }));
+      }
       return respond(201, await admin.createArtifact(deps, me, {
         title: str(body.title), description: str(body.description), titleEn: str(body.titleEn), descriptionEn: str(body.descriptionEn),
         workspaceId: optionalId(body.workspaceId), folderId: optionalId(body.folderId),

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { activityQuery, createArtifact, updateArtifact, variant } from '../contracts/schemas.js';
 import { ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX } from '../domain/activity.js';
 import { ShareError } from '../domain/errors.js';
+import { DEFAULT_PAGE_SIZE, MAX_CURSOR_LENGTH, MAX_PAGE_SIZE } from '../domain/paging.js';
+import { MAX_SEARCH_LENGTH } from '../domain/search.js';
 import type { Principal } from '../domain/types.js';
 import { uploadReport } from './findingTexts.js';
 import { artifactActivity, workspaceActivity } from '../services/activity.js';
@@ -115,18 +117,26 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'list_artifacts',
     title: 'List artifacts',
-    description: 'Lists the artifacts in SQUER Share the person may see with versions, place (workspaceId, folderId), rights, active grants and number of views. Without workspaceId the filter decides; with workspaceId it lists one level of that workspace (its top level, or the folder folderId). Artifacts in the trash are not listed.',
+    description: 'Lists the artifacts in SQUER Share the person may see with versions, place (workspaceId, folderId), rights, active grants and number of views. Without workspaceId the filter decides; with workspaceId it lists one level of that workspace (its top level, or the folder folderId). Artifacts in the trash are not listed. Optional: query searches by text, limit and cursor page through long lists (follow nextCursor until it is null).',
     input: z.object({
       includeDeactivated: z.boolean().default(false).describe('true: also artifacts that are deactivated (offline for recipients)'),
       filter: z.enum(['all', 'mine', 'shared']).default('all').describe('all: everything visible, also in workspaces; mine: the person\'s private space; shared: shared with the person one by one'),
       workspaceId: z.uuid().optional().describe('ID of a workspace, from list_workspaces'),
       folderId: z.uuid().optional().describe('ID of a folder of that workspace, from list_workspaces'),
+      query: z.string().trim().max(MAX_SEARCH_LENGTH).optional().describe('Search text: every word must occur in the German or English title or description or in a file name; case and accents do not matter. With workspaceId it searches the whole workspace (with folderId that folder and everything below it); with filter all it searches everything visible, also inside workspaces. Each hit carries "place" (workspace and folder names; null: a private space)'),
+      limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional().describe('Artifacts per page, at most 200. With query, limit or cursor the answer is { items, nextCursor, total } instead of a plain list'),
+      cursor: z.string().min(1).max(MAX_CURSOR_LENGTH).optional().describe('nextCursor of the previous answer, with the same other parameters, to get the following page'),
     }),
     readOnly: true,
     run: async (deps, principal, input) => {
       const where = input.workspaceId ? { workspaceId: input.workspaceId, folderId: input.folderId ?? null } : input.filter;
-      const items = await admin.listArtifacts(deps, principal, where);
-      return items.filter((item) => input.includeDeactivated || item.archivedAt === null);
+      const paged = input.query !== undefined || input.limit !== undefined || input.cursor !== undefined;
+      const page = await admin.listArtifactsPage(deps, principal, where, {
+        q: input.query, cursor: input.cursor, includeArchived: input.includeDeactivated,
+        // A search or a cursor without limit pages too, so Claude never gets a huge answer by accident.
+        limit: paged ? input.limit ?? DEFAULT_PAGE_SIZE : undefined,
+      });
+      return paged ? page : page.items;
     },
   }),
   tool({
