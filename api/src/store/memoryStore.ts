@@ -1,4 +1,5 @@
 import { pageOf, scopeOf, type ActivityEvent, type ActivityPageRequest, type ActivityScope } from '../domain/activity.js';
+import type { EarlierFile } from '../domain/fileHistory.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from '../domain/types.js';
@@ -95,6 +96,28 @@ export class MemoryStore implements ShareStore {
   }
   async deleteFiles(artifactId: string) {
     for (const key of [...this.files.keys()]) if (key.startsWith(`${artifactId}/`)) this.files.delete(key);
+  }
+
+  private readonly earlierFiles = new Map<string, EarlierFile>();
+
+  async listEarlierFiles(artifactId: string) {
+    return [...this.earlierFiles.values()].filter((entry) => entry.artifactId === artifactId).map((entry) => structuredClone(entry));
+  }
+  async getEarlierFile(artifactId: string, id: string) {
+    const found = this.earlierFiles.get(id);
+    return found?.artifactId === artifactId ? structuredClone(found) : undefined;
+  }
+  async getEarlierFileContent(artifactId: string, id: string) { return this.files.get(`${artifactId}/earlier/${id}`); }
+  async putEarlierFile(entry: EarlierFile, file: StoredFile) {
+    this.files.set(`${entry.artifactId}/earlier/${entry.id}`, file);
+    this.earlierFiles.set(entry.id, structuredClone(entry));
+  }
+  async deleteEarlierFile(artifactId: string, id: string) {
+    if (this.earlierFiles.get(id)?.artifactId === artifactId) this.earlierFiles.delete(id);
+    this.files.delete(`${artifactId}/earlier/${id}`);
+  }
+  async deleteEarlierFilesByArtifact(artifactId: string) {
+    for (const entry of [...this.earlierFiles.values()]) if (entry.artifactId === artifactId) this.earlierFiles.delete(entry.id);
   }
 
   /** Number of stored files; tests check the final deletion with it. */

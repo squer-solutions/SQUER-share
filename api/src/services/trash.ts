@@ -46,15 +46,16 @@ export async function listTrash(deps: AdminDeps, principal: Principal): Promise<
 }
 
 /**
- * Deletes for good every artifact whose 30 days in the trash have passed: files with all versions,
- * tickets, views, invitations, grants, its activity log and, last, the record itself, so a failed
- * run is repeated the next day. Returns the ids deleted.
+ * Deletes for good every artifact whose 30 days in the trash have passed: files with all versions
+ * and all earlier files (S-73), tickets, views, invitations, grants, its activity log and, last, the
+ * record itself, so a failed run is repeated the next day. Returns the ids deleted.
  */
 export async function purgeExpiredTrash(store: ShareStore, clock: Clock): Promise<string[]> {
   const now = clock.now();
   const due = (await store.listArtifacts()).filter((artifact) => isPurgeDue(artifact, now));
   for (const artifact of due) {
     await store.deleteFiles(artifact.id);
+    await store.deleteEarlierFilesByArtifact(artifact.id);
     await store.deleteTicketsByArtifact(artifact.id);
     await store.deleteViewsByArtifact(artifact.id);
     await store.deleteInvitationsByArtifact(artifact.id);

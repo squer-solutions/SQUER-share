@@ -64,6 +64,31 @@ export interface ArtifactVariant {
   uploadedBy: string;
   /** Missing on files uploaded before the check existed: not inspected. */
   inspection?: Inspection;
+  /** Set when this file came back from the earlier files (S-73). */
+  restoredAt?: string;
+  restoredBy?: string;
+}
+
+/** A file that was the current one of a version before (api/src/domain/fileHistory.ts). */
+export interface EarlierFile {
+  id: string;
+  artifactId: string;
+  key: VariantKey;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  uploadedAt: string;
+  uploadedBy: string;
+  inspection?: Inspection;
+  replacedAt: string;
+  replacedBy: string;
+}
+
+/** One-time ticket for an earlier file, for the frame only. */
+export interface EarlierFilePreview {
+  contentUrl: string;
+  contentType: string;
+  variant: VariantKey;
 }
 
 /** A version in the list: only the verdict of its inspection; null means not inspected. */

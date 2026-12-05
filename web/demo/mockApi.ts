@@ -5,6 +5,11 @@ import type { Principal } from '../../api/src/domain/types.js';
 import { ShareError } from '../../api/src/domain/errors.js';
 import { artifactActivity, workspaceActivity } from '../../api/src/services/activity.js';
 import * as admin from '../../api/src/services/admin.js';
+import * as fileHistory from '../../api/src/services/fileHistory.js';
+import { earlierFileOf } from '../../api/src/domain/fileHistory.js';
+import { inspectFile } from '../../api/src/domain/inspect.js';
+import { inspectionOf } from '../../api/src/domain/inspection.js';
+import type { VariantKey } from '../../api/src/domain/variants.js';
 import * as members from '../../api/src/services/members.js';
 import * as trash from '../../api/src/services/trash.js';
 import * as workspaces from '../../api/src/services/workspaces.js';
@@ -58,6 +63,25 @@ const daysFromNow = (days: number) => new Date(Date.now() + days * DAY).toISOStr
 const encode = (text: string) => new TextEncoder().encode(text);
 const seedAt = (daysAgo: number) => { seedTime = Date.now() - daysAgo * DAY; };
 
+/**
+ * An earlier file of a version with dates in the past (S-73): what an upload some days ago would
+ * have left behind when it was replaced. `inspected` false stands for a file from before the report.
+ */
+async function earlierFile(
+  artifactId: string, key: VariantKey, fileName: string, content: string,
+  uploaded: { daysAgo: number; by: string }, replaced: { daysAgo: number; by: string }, inspected = true,
+): Promise<void> {
+  const body = encode(content);
+  const contentType = fileName.endsWith('.svg') ? 'image/svg+xml' : 'text/html; charset=utf-8';
+  const uploadedAt = daysFromNow(-uploaded.daysAgo);
+  const variant = { key, fileName, contentType, sizeBytes: body.byteLength, uploadedAt, uploadedBy: uploaded.by };
+  const inspection = inspectionOf(inspectFile(fileName, contentType, body, key), uploadedAt);
+  await store.putEarlierFile(
+    earlierFileOf(artifactId, inspected ? { ...variant, inspection } : variant, ids.id(), daysFromNow(-replaced.daysAgo), replaced.by),
+    { contentType, body },
+  );
+}
+
 async function seed(): Promise<void> {
   seedAt(14);
   const pitch = await admin.createArtifact(deps, DEMO_ADMIN, {
@@ -70,6 +94,12 @@ async function seed(): Promise<void> {
   await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'de-mobile', 'pitch-de-handy.html', encode(pitchHtml('de', true)));
   await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-desktop', 'pitch-en-desktop.html', encode(pitchHtml('en', false)));
   await admin.uploadFile(deps, DEMO_ADMIN, pitch.id, 'en-mobile', 'pitch-en-mobile.html', encode(pitchHtml('en', true)));
+  // Earlier files under "Bearbeiten": three drafts of the German desktop version (one with warnings,
+  // one from before the report), one of the English one.
+  await earlierFile(pitch.id, 'de-desktop', 'pitch-de-desktop.html', pitchHtml('de', true), { daysAgo: 6, by: OTHER_ADMIN.email }, { daysAgo: 2, by: DEMO_ADMIN.email });
+  await earlierFile(pitch.id, 'de-desktop', 'pitch-entwurf.html', workshopHtml, { daysAgo: 12, by: DEMO_ADMIN.email }, { daysAgo: 6, by: OTHER_ADMIN.email });
+  await earlierFile(pitch.id, 'de-desktop', 'pitch-alt.html', offerHtml, { daysAgo: 40, by: DEMO_ADMIN.email }, { daysAgo: 12, by: DEMO_ADMIN.email }, false);
+  await earlierFile(pitch.id, 'en-desktop', 'pitch-en-draft.html', pitchHtml('en', true), { daysAgo: 9, by: DEMO_ADMIN.email }, { daysAgo: 2, by: DEMO_ADMIN.email });
   await members.addMember(deps, DEMO_ADMIN, pitch.id, { email: OTHER_ADMIN.email, level: 'edit' });
   const g1 = await admin.grantAccess(deps, DEMO_ADMIN, pitch.id, { email: DEMO_GUEST.email, expiresAt: daysFromNow(30) });
   const g2 = await admin.grantAccess(deps, OTHER_ADMIN, pitch.id, { email: 'thomas.berger@example.com', expiresAt: null });
@@ -329,6 +359,14 @@ async function route(method: string, url: URL, init?: RequestInit): Promise<Resp
       const member = { email: str(body.email), level: levelOf(body.level) };
       if (method === 'PATCH') return respond(200, await members.changeMember(deps, me, id, member));
       return respond(200, await members.addMember(deps, me, id, member));
+    }
+    if (sub === 'file-history') {
+      if (!grantId) return respond(200, { items: await fileHistory.listEarlierFiles(deps, me, id) });
+      if (tail === 'restore') return respond(200, await fileHistory.restoreEarlierFile(deps, me, id, grantId));
+      if (tail === 'preview') {
+        const preview = await fileHistory.previewEarlierFile(deps, me, id, grantId);
+        return respond(200, { ...preview, contentUrl: await resolveContent(preview.contentUrl) });
+      }
     }
     const variant = parseVariant(sub === 'variants' ? grantId : url.searchParams.get('variant'));
     if (sub === 'file' && init?.body instanceof Blob && variant) {

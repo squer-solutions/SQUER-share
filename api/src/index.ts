@@ -2,6 +2,7 @@
 import './functions/roles.js';
 import './functions/guest.js';
 import './functions/admin.js';
+import './functions/fileHistory.js';
 import './functions/people.js';
 import './functions/workspaces.js';
 import './functions/activity.js';

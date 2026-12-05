@@ -1,4 +1,5 @@
 import type { ActivityEvent, ActivityPage, ActivityPageRequest, ActivityScope } from './activity.js';
+import type { EarlierFile } from './fileHistory.js';
 import type { VariantKey } from './variants.js';
 import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from './types.js';
 
@@ -61,7 +62,20 @@ export interface ShareStore {
   /** Every file of the artifact, with all earlier blob versions. */
   deleteFiles(artifactId: string): Promise<void>;
 
-  /** Overwrites the file of one variant; blob versioning keeps the earlier one. */
+  /**
+   * Earlier files of the variants (S-73, domain/fileHistory.ts). putEarlierFile stores the copy of the
+   * file and then its record; deleteEarlierFile removes one record and its file for good and is
+   * idempotent. deleteEarlierFilesByArtifact removes the records at the final deletion; the files go
+   * with deleteFiles.
+   */
+  listEarlierFiles(artifactId: string): Promise<EarlierFile[]>;
+  getEarlierFile(artifactId: string, id: string): Promise<EarlierFile | undefined>;
+  getEarlierFileContent(artifactId: string, id: string): Promise<StoredFile | undefined>;
+  putEarlierFile(entry: EarlierFile, file: StoredFile): Promise<void>;
+  deleteEarlierFile(artifactId: string, id: string): Promise<void>;
+  deleteEarlierFilesByArtifact(artifactId: string): Promise<void>;
+
+  /** Overwrites the file of one variant; the services keep the earlier one as an earlier file before (S-73). */
   putFile(artifactId: string, variant: VariantKey, file: StoredFile): Promise<void>;
   getFile(artifactId: string, variant: VariantKey): Promise<StoredFile | undefined>;
 }

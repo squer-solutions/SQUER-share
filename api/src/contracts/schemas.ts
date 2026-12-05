@@ -58,6 +58,10 @@ export const changeGrant = z.object({ expiresAt: isoDate.nullable() });
 
 export const id = z.uuid();
 
+/** Path of the routes for the history of files (S-73): the artifact, and one earlier file of it. */
+export const artifactRef = z.object({ artifactId: z.uuid() });
+export const earlierFileRef = z.object({ artifactId: z.uuid(), earlierFileId: z.uuid() });
+
 export const listFilter = z.enum(['mine', 'shared', 'all']).default('all');
 
 export const member = z.object({
