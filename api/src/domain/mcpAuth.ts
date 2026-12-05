@@ -42,3 +42,13 @@ export function principalFromClaims(payload: Record<string, unknown>, config: Mc
   const admin = list(payload, 'roles').includes(config.adminAppRole);
   return { id, provider: 'aad', email, roles: admin ? ['share_admin', 'employee'] : ['employee'] };
 }
+
+/** Public URL of the connector and its OAuth resource: the portal host, never the function host. */
+export function mcpResourceUrl(portalOrigin: string): string {
+  return `${portalOrigin.replace(/\/$/, '')}/api/mcp`;
+}
+
+/** Scope as Claude must request it: the resource URL is an identifier URI of the app registration. */
+export function mcpScopeUri(portalOrigin: string, scope: string): string {
+  return `${mcpResourceUrl(portalOrigin)}/${scope}`;
+}

@@ -1,5 +1,5 @@
 import { app, type HttpRequest, type HttpResponseInit, type InvocationContext } from '@azure/functions';
-import type { McpAuthConfig } from '../domain/mcpAuth.js';
+import { mcpResourceUrl, mcpScopeUri, type McpAuthConfig } from '../domain/mcpAuth.js';
 import { handleRpc, parseRpc } from '../mcp/protocol.js';
 import { deps } from '../platform/deps.js';
 import { bearerToken, principalFromToken } from '../platform/mcpToken.js';
@@ -18,8 +18,13 @@ function authConfig(): McpAuthConfig {
   return { internalTenantId: config.internalTenantId, adminAppRole: config.adminAppRole, audience: config.mcpClientId, scope: config.mcpScope };
 }
 
+/**
+ * The connector is addressed through the portal (https://<portal>/api/mcp, proxied to this function),
+ * because Entra only accepts identifier URIs on a verified domain and Claude sends this URL as the
+ * OAuth resource; resource and scope must name the same application (AADSTS9010010 otherwise).
+ */
 function resourceUrl(): string {
-  return `${deps().config.contentBaseUrl}/api/mcp`;
+  return mcpResourceUrl(deps().config.portalOrigin);
 }
 
 function metadataUrl(): string {
@@ -84,7 +89,7 @@ app.http('mcpResourceMetadata', {
       jsonBody: {
         resource: resourceUrl(),
         authorization_servers: [`https://login.microsoftonline.com/${config.internalTenantId}/v2.0`],
-        scopes_supported: [`api://${config.mcpClientId}/${config.mcpScope}`],
+        scopes_supported: [mcpScopeUri(config.portalOrigin, config.mcpScope)],
         bearer_methods_supported: ['header'],
         resource_name: 'SQUER Share',
       },
