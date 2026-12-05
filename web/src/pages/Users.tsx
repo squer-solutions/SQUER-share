@@ -246,12 +246,14 @@ export function Users({ me, kind }: { me: Me; kind: UserFilter }) {
                   <Fragment key={key}>
                     <tr className={open === key ? 'person on' : 'person'}>
                       <td className="person-cell">
-                        <span className={`avatar ${person.kind}`} aria-hidden="true">{initials(person.email)}</span>
-                        <span className="person-name">
-                          <button className="textlink strong" onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}>
-                            {person.email}
-                          </button>
-                          {person.kind === 'external' && <span className="small muted">{domainOf(person.email)}</span>}
+                        <span className="person-inner">
+                          <span className={`avatar ${person.kind}`} aria-hidden="true">{initials(person.email)}</span>
+                          <span className="person-name">
+                            <button className="textlink strong" onClick={() => setOpen(open === key ? null : key)} aria-expanded={open === key}>
+                              {person.email}
+                            </button>
+                            {person.kind === 'external' && <span className="small muted">{domainOf(person.email)}</span>}
+                          </span>
                         </span>
                       </td>
                       <td data-label={t('usersColType')}><span className={`pill ${person.kind}`}>{t(`usersType_${person.kind}`)}</span></td>

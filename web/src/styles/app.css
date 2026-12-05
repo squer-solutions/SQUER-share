@@ -221,8 +221,11 @@ table.users tr:last-child > td { border-bottom: 0; }
 table.users tr.person:hover > td { background: var(--surface-2); }
 table.users tr.person.on > td { background: var(--accent-soft); }
 table.users tr.sub > td { padding: var(--space-3) 14px var(--space-4); }
-.person-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* The cell stays a table cell (a flex cell loses its row height and breaks addresses early); the content is laid out inside. */
+.person-inner { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .person-name { display: grid; min-width: 0; }
+/* Addresses keep their column as wide as they are; they break inside a word only where the row is a card (narrow screens). */
+.person-name .textlink { overflow-wrap: break-word; }
 .avatar { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: var(--fw-bold); color: #fff; background: #b8457a; }
 .avatar.internal { background: #5b57c9; }
 .menu-cell { width: 1%; text-align: right; }
@@ -252,7 +255,8 @@ table.details select { min-height: 26px; padding: 2px 6px; }
   table.cardable td:empty { display: none; }
   table.users tr.person { position: relative; padding: var(--space-3) 14px; border-bottom: 1px solid var(--line); }
   table.users tr.person > td { padding: 2px 0; }
-  table.users tr.person > td.person-cell { display: flex; padding: 0 40px var(--space-2) 0; }
+  table.users tr.person > td.person-cell { padding: 0 40px var(--space-2) 0; }
+  .person-name .textlink { overflow-wrap: anywhere; }
   table.users tr.person > td.menu-cell { position: absolute; top: var(--space-2); right: var(--space-2); width: auto; padding: 0; }
   table.users tr.person.on, table.users tr.person.on > td { background: var(--accent-soft); }
   table.users tr.sub { padding: 0 14px var(--space-3); border-bottom: 1px solid var(--line); background: var(--surface-2); }
