@@ -51,17 +51,20 @@ describe('GraphDirectory', () => {
     const directory = new GraphDirectory(config, credential, fake);
     expect(await directory.ensureGuest('kunde@example.com')).toBe('existing');
     expect(calls.map((call) => call.method)).toEqual(['GET']);
-    expect(decodeURIComponent(calls[0]!.url)).toContain("c/issuer eq 'squershare.onmicrosoft.com'");
+    expect(decodeURIComponent(calls[0]!.url)).toContain("c/issuer eq 'mail'");
   });
 
-  it('creates an e-mail account in the External ID tenant', async () => {
+  it('creates an account that signs in with a one-time code, without any password', async () => {
     const { calls, fake } = graphFake([]);
     const directory = new GraphDirectory(config, credential, fake);
     expect(await directory.ensureGuest("o'neil@example.com")).toBe('created');
     expect(decodeURIComponent(calls[0]!.url)).toContain("'o''neil@example.com'");
-    const created = calls[1]!.body as { identities: unknown[]; mail: string };
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'GET', 'POST']);
+    expect(decodeURIComponent(calls[1]!.url)).toContain("c/issuer eq 'squershare.onmicrosoft.com'");
+    const created = calls[2]!.body as Record<string, unknown>;
     expect(created.mail).toBe("o'neil@example.com");
-    expect(created.identities).toEqual([{ signInType: 'emailAddress', issuer: 'squershare.onmicrosoft.com', issuerAssignedId: "o'neil@example.com" }]);
+    expect(created.identities).toEqual([{ signInType: 'federated', issuer: 'mail', issuerAssignedId: "o'neil@example.com" }]);
+    expect(created).not.toHaveProperty('passwordProfile');
   });
 
   it('reports an unreachable directory as unavailable', async () => {
