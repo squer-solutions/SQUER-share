@@ -1,5 +1,5 @@
 import type {
-  Artifact, ArtifactDetails, ArtifactSummary, BulkResult, Device, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
+  Artifact, ArtifactDetails, ArtifactSummary, BulkResult, Device, EarlierFile, EarlierFilePreview, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
   MemberLevel, OpenedArtifact, Sidebar, TrashItem, UserPerson, VariantKey, Workspace,
 } from './types.js';
 
@@ -90,6 +90,12 @@ export const adminApi = {
   upload: (id: string, variant: VariantKey, file: File) =>
     call<Artifact>('PUT', `${base(id)}/file?variant=${variant}&name=${encodeURIComponent(file.name)}`, undefined, file),
   removeVariant: (id: string, variant: VariantKey) => call<Artifact>('DELETE', `${base(id)}/variants/${variant}`),
+  /** Earlier files of the versions (S-73); all three need the right "edit". */
+  fileHistory: (id: string) => call<{ items: EarlierFile[] }>('GET', `${base(id)}/file-history`).then((data) => data.items),
+  restoreEarlierFile: (id: string, earlierFileId: string) =>
+    call<Artifact>('POST', `${base(id)}/file-history/${encodeURIComponent(earlierFileId)}/restore`),
+  previewEarlierFile: (id: string, earlierFileId: string) =>
+    call<EarlierFilePreview>('POST', `${base(id)}/file-history/${encodeURIComponent(earlierFileId)}/preview`),
   /** The viewer for internal people: the right decides, the answer also carries the own rights. */
   open: (id: string, language: Language, device: Device) =>
     call<OpenedArtifact>('POST', `${base(id)}/open`, { language, device }),

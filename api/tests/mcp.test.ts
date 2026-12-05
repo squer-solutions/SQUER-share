@@ -72,7 +72,7 @@ describe('MCP protocol', () => {
     expect(init && 'result' in init && init.result).toMatchObject({ protocolVersion: '2025-06-18', capabilities: { tools: {} } });
     const list = await handleRpc(deps, admin, rpc('tools/list')!);
     const names = list && 'result' in list ? (list.result as { tools: { name: string }[] }).tools.map((tool) => tool.name) : [];
-    expect(names).toEqual(['list_artifacts', 'list_workspaces', 'get_artifact', 'create_artifact', 'update_artifact', 'upload_version', 'remove_version', 'change_grant_expiry', 'revoke_grant', 'delete_artifact', 'restore_artifact', 'list_trash', 'preview_link']);
+    expect(names).toEqual(['list_artifacts', 'list_workspaces', 'get_artifact', 'create_artifact', 'update_artifact', 'upload_version', 'remove_version', 'list_versions', 'restore_version', 'change_grant_expiry', 'revoke_grant', 'delete_artifact', 'restore_artifact', 'list_trash', 'preview_link']);
     expect(await handleRpc(deps, admin, parseRpc({ jsonrpc: '2.0', method: 'notifications/initialized' })!)).toBeUndefined();
     expect(parseRpc([{ jsonrpc: '2.0' }])).toBeUndefined();
   });

@@ -19,6 +19,7 @@ Rechte je Artefakt (`accessOf` in `api/src/domain/access.ts`; jede Funktion der 
 | ansehen (Details, Fassungen, Freigaben, Aufrufe, Vorschau) | ja | ja | ja | ja | ja | nein („nicht gefunden“) | nein |
 | teilen: Mitglieder hinzufügen, extern einladen, Ablauf ändern, widerrufen | ja | ja | ja; intern bis „Bearbeiten“ | ja; intern bis „Lesen + Teilen“ | nein | nein | nein |
 | bearbeiten (Texte, Fassungen, Deaktivieren, Verschieben) | ja | ja | ja | nein | nein | nein | nein |
+| frühere Dateien einer Fassung sehen, ansehen und wiederherstellen ([S-74](03-ENTSCHEIDUNGEN.md), §2b) | ja | ja | ja | nein | nein | nein | nein |
 | löschen (Papierkorb) und wiederherstellen | ja | ja | ja | nein | nein | nein | nein |
 | Stufen anderer ändern, Mitglieder entfernen | ja | ja | nein | nein | nein | nein | nein |
 | Besitz übertragen | ja | nein | nein | nein | nein | nein | nein |
@@ -86,6 +87,18 @@ Jede hochgeladene Fassung wird in der API geprüft, egal auf welchem Weg sie kom
 
 Grenzen: Die Suche ist bewusst einfach. Sie meldet auch Treffer in Kommentaren oder Texten (z. B. das Wort `localStorage` in einer eingebetteten Bibliothek, die es nie aufruft), und sie übersieht, was zusammengesetzt, verschleiert oder in komprimierten PDF-Objekten steht. „Keine Auffälligkeiten“ heißt deshalb nicht „geprüft und sicher“, und der Bericht ersetzt nicht den Blick in die Vorschau. Fassungen, die vor dem Bericht hochgeladen wurden, gelten als „nicht geprüft“, bis sie ersetzt werden; es gibt keine nachträgliche Prüfung des Bestands.
 
+## 2b. Frühere Dateien
+
+Der Verlauf je Fassung ([S-73](03-ENTSCHEIDUNGEN.md) bis [S-75](03-ENTSCHEIDUNGEN.md)) ändert nichts an dem, was Externe sehen: Sie bekommen immer nur die aktuelle Datei.
+
+- **Rechte:** Liste, Ansehen und Wiederherstellen prüfen `accessOf(...).edit` (`api/src/services/fileHistory.ts`). Wer das Artefakt nur ansehen oder teilen darf, bekommt „verboten“, alle anderen und alle Externen „nicht gefunden“. Die Routen liegen unter `/api/manage/*`, das die Static Web App für Externe sperrt; `accessOf` gibt Externen zusätzlich nie ein Recht, auch nicht mit einer Freigabe oder einem Mitgliedseintrag. Im Papierkorb ist der Verlauf zu. Ein Eintrag gilt nur zusammen mit seinem Artefakt: die ID einer früheren Datei unter einem anderen Artefakt antwortet „nicht gefunden“.
+- **Auslieferung:** Frühere Dateien liegen nicht unter dem Namen einer Fassung, sondern unter `artifacts/<id>/earlier/<eintrag>`. Der Content-Host liefert eine solche Datei nur auf ein Ticket, das sie ausdrücklich nennt (`earlierFileId`) **und** den Zweck `preview` hat; ein Ticket mit Zweck `view` (Externe) mit diesem Feld liefert nichts. Solche Tickets stellt nur `previewEarlierFile` aus, nach der Prüfung auf „bearbeiten“. `openArtifact` für Externe setzt das Feld nie.
+- **Derselbe Schutz wie jede Datei:** Auch eine frühere Datei läuft nie im Origin des Portals. Sie erscheint im Rahmen mit Sandbox, kommt vom Content-Host mit dessen CSP und über ein Einmal-Ticket mit denselben Fristen (§2); die Oberfläche holt es beim Öffnen des Dialogs und schreibt es nur in das `src` des Rahmens.
+- **Wiederherstellen** wirkt wie ein Upload: Externe mit aktiver Freigabe sehen die wiederhergestellte Datei beim nächsten Öffnen. Deshalb fragt die Oberfläche vorher nach, und der Connector weist Claude an, die Person zu fragen. Der Prüfbericht der Datei bleibt der vom damaligen Upload.
+- **Grenze von 10:** Die älteste frühere Datei einer Fassung wird entfernt, wenn eine elfte dazukommt, Eintrag und Datei. Die Versionierung des Speicherkontos hält überschriebene Stände der aktuellen Datei weiter bis zur endgültigen Löschung des Artefakts; an sie kommt man nur mit Rechten am Speicherkonto, nicht über Portal oder Connector.
+
+Tests: `api/tests/fileHistory.test.ts`.
+
 ## 3. Mail
 
 Die API hat kein Mailrecht. Eingeladen wird aus dem Browser der angemeldeten Person mit deren delegiertem `Mail.Send`; das Token liegt nur im Session-Speicher dieses Tabs. Vor dem Senden prüft die Oberfläche, dass das Microsoft-Konto dieselbe Adresse hat wie die Anmeldung.
@@ -99,7 +112,7 @@ Die API hat kein Mailrecht. Eingeladen wird aus dem Browser der angemeldeten Per
 
 ## 4. Datenschutz
 
-Gespeichert werden E-Mail-Adressen der Empfänger, Zeitpunkte ihrer Aufrufe, wer wann eingeladen hat und die Adressen interner Mitglieder. Externe sehen in ihrer Liste die Adresse der SQUER-Person, die ihnen das Artefakt freigegeben hat ([S-62](03-ENTSCHEIDUNGEN.md)); in der Regel kennen sie sie als Absender*in der Einladung. Die Adresse, die jemand auf der Anmeldeseite eingibt, wird vom Portal nicht gespeichert. Gelöschte Artefakte liegen 30 Tage im Papierkorb; danach löscht die Timer-Function `purgeTrash` (täglich 02:30 UTC) Datensatz, Freigaben, Einladungen, Aufrufe, Tickets und alle Dateiversionen ([S-9](03-ENTSCHEIDUNGEN.md)). Gelöschte Blobs hält die Soft-Delete-Einstellung des Speicherkontos noch bis zu 30 Tage (`deleteRetentionPolicy` in `infra/main.bicep`). Für Aufrufe noch bestehender Artefakte gibt es keine automatische Löschung ([S-29](03-ENTSCHEIDUNGEN.md)). External ID speichert die Konten der Externen im eigenen Mandanten, getrennt vom SQUER-Mandanten.
+Gespeichert werden E-Mail-Adressen der Empfänger, Zeitpunkte ihrer Aufrufe, wer wann eingeladen hat und die Adressen interner Mitglieder. Externe sehen in ihrer Liste die Adresse der SQUER-Person, die ihnen das Artefakt freigegeben hat ([S-62](03-ENTSCHEIDUNGEN.md)); in der Regel kennen sie sie als Absender*in der Einladung. Die Adresse, die jemand auf der Anmeldeseite eingibt, wird vom Portal nicht gespeichert. Ersetzte und entfernte Dateien bleiben als frühere Dateien am Artefakt, höchstens 10 je Fassung, mit der Adresse der Person, die sie hochgeladen und die sie ersetzt hat ([S-73](03-ENTSCHEIDUNGEN.md)). Gelöschte Artefakte liegen 30 Tage im Papierkorb; danach löscht die Timer-Function `purgeTrash` (täglich 02:30 UTC) Datensatz, Freigaben, Einladungen, Aufrufe, Tickets, frühere Dateien und alle Dateiversionen ([S-9](03-ENTSCHEIDUNGEN.md)). Gelöschte Blobs hält die Soft-Delete-Einstellung des Speicherkontos noch bis zu 30 Tage (`deleteRetentionPolicy` in `infra/main.bicep`). Für Aufrufe noch bestehender Artefakte gibt es keine automatische Löschung ([S-29](03-ENTSCHEIDUNGEN.md)). External ID speichert die Konten der Externen im eigenen Mandanten, getrennt vom SQUER-Mandanten.
 
 ## 5. Bekannte Grenzen
 

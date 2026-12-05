@@ -51,6 +51,9 @@ export interface ArtifactVariant {
   uploadedBy: string;
   /** Missing on files uploaded before the check existed: not inspected. */
   inspection?: Inspection;
+  /** Set when this file came back from the history (domain/fileHistory.ts); uploadedAt stays its upload. */
+  restoredAt?: string;
+  restoredBy?: string;
 }
 
 /**
@@ -171,6 +174,11 @@ export interface ContentTicket {
   expiresAt: string;
   /** Time of the first delivery; null while unused. */
   firstUsedAt: string | null;
+  /**
+   * Set on a preview ticket for an earlier file (domain/fileHistory.ts): the content host delivers
+   * that file instead of the current one. Never set on a ticket for a guest.
+   */
+  earlierFileId?: string;
 }
 
 export interface StoredFile {

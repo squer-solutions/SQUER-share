@@ -1,5 +1,6 @@
 import { TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
+import { currentSince } from '../domain/fileHistory.js';
 import { isGrantActive } from '../domain/grants.js';
 import { compareGuestItems, expiresSoon, guestMark, lastOpening, latestUpload, type GuestMark } from '../domain/guestList.js';
 import type { Clock, Ids, ShareStore } from '../domain/ports.js';
@@ -68,7 +69,7 @@ export async function listForGuest(deps: GuestDeps, principal: Principal): Promi
   for (const grant of grants) {
     const artifact = await deps.store.getArtifact(grant.artifactId);
     if (!artifact || !isVisible(artifact)) continue;
-    const uploads = artifact.variants.map((variant) => variant.uploadedAt);
+    const uploads = artifact.variants.map(currentSince);
     const openings = (await deps.store.listViewsByArtifact(artifact.id))
       .filter((view) => view.email === principal.email)
       .map((view) => view.at);

@@ -4,6 +4,7 @@ import { ShareError } from '../domain/errors.js';
 import type { Principal } from '../domain/types.js';
 import { uploadReport } from './findingTexts.js';
 import * as admin from '../services/admin.js';
+import * as fileHistory from '../services/fileHistory.js';
 import * as trash from '../services/trash.js';
 import * as workspaces from '../services/workspaces.js';
 
@@ -171,10 +172,26 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'remove_version',
     title: 'Remove version',
-    description: 'Takes one version out of the artifact. The file stays stored until the artifact is deleted for good.',
+    description: 'Takes one version out of the artifact. Its file is kept as an earlier file of that version (list_versions) and can be put back with restore_version, until the artifact is deleted for good.',
     input: z.object({ artifactId, variant: variantKey }),
     readOnly: false,
     run: (deps, principal, input) => admin.removeVariant(deps, principal, input.artifactId, input.variant),
+  }),
+  tool({
+    name: 'list_versions',
+    title: 'List earlier files',
+    description: 'Lists the earlier files of an artifact: files that were replaced or removed, at most the last 10 per version (de-desktop, de-mobile, en-desktop, en-mobile), newest first. Each has an id, file name, size, who uploaded it when, when it was replaced and by whom, and the verdict of its inspection if it was inspected. Recipients never see these; they always get the current file. Needs the right to edit.',
+    input: z.object({ artifactId, variant: variantKey.optional() }),
+    readOnly: true,
+    run: (deps, principal, input) => fileHistory.listEarlierFiles(deps, principal, input.artifactId, input.variant),
+  }),
+  tool({
+    name: 'restore_version',
+    title: 'Restore earlier file',
+    description: 'Makes an earlier file (id from list_versions) the current file of its version again. Every recipient sees it at their next open. The file that was current until now moves to the earlier files, so this can be undone by restoring that one. Confirm with the person first: name the version, the file and its upload date.',
+    input: z.object({ artifactId, earlierFileId: z.uuid().describe('ID of the earlier file, from list_versions') }),
+    readOnly: false,
+    run: (deps, principal, input) => fileHistory.restoreEarlierFile(deps, principal, input.artifactId, input.earlierFileId),
   }),
   tool({
     name: 'change_grant_expiry',

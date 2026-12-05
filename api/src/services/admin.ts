@@ -2,6 +2,7 @@ import { accessOf, isAdmin, isInternal, memberOf, workspaceLevel, type Access } 
 import { contentTypeFor, MAX_FILE_BYTES, safeFileName, TICKET_REDEEM_WINDOW_MS } from '../domain/content.js';
 import { ShareError } from '../domain/errors.js';
 import { inspectFile } from '../domain/inspect.js';
+import { keepCurrentFile, pruneEarlierFiles } from './earlierFiles.js';
 import { inspectionOf, worstLevel } from '../domain/inspection.js';
 import { grantStatus, isValidEmail, isValidExpiry, normalizeEmail, type GrantStatus } from '../domain/grants.js';
 import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js';
@@ -218,14 +219,15 @@ export async function createArtifact(
   return artifact;
 }
 
-function sortVariants(variants: ArtifactVariant[]): ArtifactVariant[] {
+export function sortVariants(variants: ArtifactVariant[]): ArtifactVariant[] {
   return [...variants].sort((a, b) => VARIANT_KEYS.indexOf(a.key) - VARIANT_KEYS.indexOf(b.key));
 }
 
 /**
  * Uploads or replaces the file of one variant (language × device). Existing grants stay; guests
  * see the new file on their next open. Every upload is inspected anew and the report is stored with
- * the variant (domain/inspect.ts); the report informs and never rejects a file.
+ * the variant (domain/inspect.ts); the report informs and never rejects a file. A file that is
+ * replaced stays as an earlier file of its variant, the last ten of them (S-73).
  */
 export async function uploadFile(
   deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey, fileName: string, body: Uint8Array,
@@ -236,8 +238,9 @@ export async function uploadFile(
   if (!contentType) throw new ShareError('invalid', 'file type not allowed');
   if (body.byteLength === 0) throw new ShareError('invalid', 'file is empty');
   if (body.byteLength > MAX_FILE_BYTES) throw new ShareError('too_large', 'file too large');
-  await deps.store.putFile(artifactId, variant, { contentType, body });
   const now = deps.clock.now().toISOString();
+  await keepCurrentFile(deps, artifact, variant, now, principal.email);
+  await deps.store.putFile(artifactId, variant, { contentType, body });
   const entry: ArtifactVariant = {
     key: variant, fileName: name, contentType, sizeBytes: body.byteLength, uploadedAt: now, uploadedBy: principal.email,
     inspection: inspectionOf(inspectFile(name, contentType, body, variant), now),
@@ -249,22 +252,29 @@ export async function uploadFile(
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  await pruneEarlierFiles(deps.store, artifactId, variant);
   return updated;
 }
 
-/** Takes a variant out of the artifact. The file stays in storage until the artifact is deleted for good. */
+/**
+ * Takes a variant out of the artifact. Its file becomes an earlier file of the variant and can be
+ * restored, as long as it is among the last ten (S-75); it is gone when the artifact is deleted for good.
+ */
 export async function removeVariant(
   deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey,
 ): Promise<Artifact> {
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'edit');
   if (!artifact.variants.some((item) => item.key === variant)) throw new ShareError('not_found', 'variant not found');
+  const now = deps.clock.now().toISOString();
+  await keepCurrentFile(deps, artifact, variant, now, principal.email);
   const updated: Artifact = {
     ...artifact,
     variants: artifact.variants.filter((item) => item.key !== variant),
-    updatedAt: deps.clock.now().toISOString(),
+    updatedAt: now,
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  await pruneEarlierFiles(deps.store, artifactId, variant);
   return updated;
 }
 
