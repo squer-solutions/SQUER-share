@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ACTIVITY_CURSOR, ACTIVITY_PAGE_DEFAULT, ACTIVITY_PAGE_MAX } from '../domain/activity.js';
 
 const isoDate = z.string().max(40).refine((value) => Number.isFinite(Date.parse(value)), 'not a date');
 
@@ -71,3 +72,9 @@ const personEmail = z.string().trim().min(3).max(254);
 export const personRef = z.object({ email: personEmail });
 export const personExpiry = z.object({ email: personEmail, expiresAt: isoDate.nullable() });
 export const personExtend = z.object({ email: personEmail, days: z.union([z.literal(30), z.literal(90)]) });
+
+/** Paging of the activity log (S-70): newest first, "after" is the "next" of the page before. */
+export const activityQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(ACTIVITY_PAGE_MAX).default(ACTIVITY_PAGE_DEFAULT),
+  after: z.string().max(100).regex(ACTIVITY_CURSOR).optional(),
+});

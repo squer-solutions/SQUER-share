@@ -8,6 +8,7 @@ import type { Clock, GuestDirectory, Ids, ShareStore } from '../domain/ports.js'
 import type { Artifact, ArtifactVariant, FindingLevel, Grant, Invitation, Principal, ViewEvent, Workspace } from '../domain/types.js';
 import { VARIANT_KEYS, type VariantKey } from '../domain/variants.js';
 import { folderPath } from '../domain/workspaces.js';
+import { recordActivity } from './activityLog.js';
 
 export interface AdminDeps {
   store: ShareStore;
@@ -215,6 +216,7 @@ export async function createArtifact(
     folderId: target.folderId,
   };
   await deps.store.putArtifact(artifact);
+  await recordActivity(deps, principal, 'artifact_created', artifact);
   return artifact;
 }
 
@@ -249,6 +251,8 @@ export async function uploadFile(
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  const replaced = artifact.variants.some((item) => item.key === variant);
+  await recordActivity(deps, principal, replaced ? 'version_replaced' : 'version_uploaded', updated, { variant, fileName: name });
   return updated;
 }
 
@@ -257,7 +261,8 @@ export async function removeVariant(
   deps: AdminDeps, principal: Principal, artifactId: string, variant: VariantKey,
 ): Promise<Artifact> {
   const { artifact } = await requireAccess(deps.store, principal, artifactId, 'edit');
-  if (!artifact.variants.some((item) => item.key === variant)) throw new ShareError('not_found', 'variant not found');
+  const removed = artifact.variants.find((item) => item.key === variant);
+  if (!removed) throw new ShareError('not_found', 'variant not found');
   const updated: Artifact = {
     ...artifact,
     variants: artifact.variants.filter((item) => item.key !== variant),
@@ -265,8 +270,11 @@ export async function removeVariant(
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  await recordActivity(deps, principal, 'version_removed', updated, { variant, fileName: removed.fileName });
   return updated;
 }
+
+const TEXT_FIELDS = ['title', 'description', 'titleEn', 'descriptionEn'] as const;
 
 export async function updateArtifact(
   deps: AdminDeps, principal: Principal, artifactId: string,
@@ -288,6 +296,11 @@ export async function updateArtifact(
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  const fields = TEXT_FIELDS.filter((field) => updated[field] !== artifact[field]);
+  if (fields.length > 0) await recordActivity(deps, principal, 'artifact_texts_changed', updated, { fields });
+  if ((archivedAt === null) !== (artifact.archivedAt === null)) {
+    await recordActivity(deps, principal, archivedAt === null ? 'artifact_activated' : 'artifact_deactivated', updated);
+  }
   return updated;
 }
 
@@ -312,6 +325,7 @@ export async function changeOwner(deps: AdminDeps, principal: Principal, artifac
     updatedBy: principal.email,
   };
   await deps.store.putArtifact(updated);
+  await recordActivity(deps, principal, 'owner_changed', updated, { email: owner, from: artifact.ownerEmail });
   return updated;
 }
 
@@ -357,7 +371,7 @@ export async function artifactDetails(deps: AdminDeps, principal: Principal, art
 export async function grantAccess(
   deps: AdminDeps, principal: Principal, artifactId: string, input: { email: string; expiresAt: string | null },
 ): Promise<Grant> {
-  await requireAccess(deps.store, principal, artifactId, 'share');
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'share');
   const now = deps.clock.now();
   const email = normalizeEmail(input.email);
   if (!isValidEmail(email)) throw new ShareError('invalid', 'invalid e-mail address');
@@ -369,6 +383,9 @@ export async function grantAccess(
   if (existing) {
     const updated: Grant = { ...existing, expiresAt };
     await deps.store.putGrant(updated);
+    if (existing.expiresAt !== expiresAt) {
+      await recordActivity(deps, principal, 'grant_expiry_changed', artifact, { email, from: existing.expiresAt ?? '', to: expiresAt ?? '' });
+    }
     return updated;
   }
   const grant: Grant = {
@@ -382,29 +399,36 @@ export async function grantAccess(
     revokedBy: null,
   };
   await deps.store.putGrant(grant);
+  await recordActivity(deps, principal, 'grant_created', artifact, { email, to: expiresAt ?? '' });
   return grant;
 }
 
 export async function changeExpiry(
   deps: AdminDeps, principal: Principal, artifactId: string, grantId: string, expiresAt: string | null,
 ): Promise<Grant> {
-  await requireAccess(deps.store, principal, artifactId, 'share');
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'share');
   const grant = await requireGrant(deps.store, artifactId, grantId);
   const now = deps.clock.now();
   if (grant.revokedAt !== null) throw new ShareError('invalid', 'grant is revoked');
   if (!isValidExpiry(expiresAt, now)) throw new ShareError('invalid', 'expiry must be in the future');
   const updated: Grant = { ...grant, expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString() };
   await deps.store.putGrant(updated);
+  if (updated.expiresAt !== grant.expiresAt) {
+    await recordActivity(deps, principal, 'grant_expiry_changed', artifact, {
+      email: grant.email, from: grant.expiresAt ?? '', to: updated.expiresAt ?? '',
+    });
+  }
   return updated;
 }
 
 /** Revocation is final; a new grant is needed to share again. */
 export async function revokeGrant(deps: AdminDeps, principal: Principal, artifactId: string, grantId: string): Promise<Grant> {
-  await requireAccess(deps.store, principal, artifactId, 'share');
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'share');
   const grant = await requireGrant(deps.store, artifactId, grantId);
   if (grant.revokedAt !== null) return grant;
   const updated: Grant = { ...grant, revokedAt: deps.clock.now().toISOString(), revokedBy: principal.email };
   await deps.store.putGrant(updated);
+  await recordActivity(deps, principal, 'grant_revoked', artifact, { email: grant.email });
   return updated;
 }
 
@@ -415,7 +439,7 @@ export async function revokeGrant(deps: AdminDeps, principal: Principal, artifac
 export async function recordInvitation(
   deps: AdminDeps, principal: Principal, artifactId: string, grantId: string,
 ): Promise<Invitation> {
-  await requireAccess(deps.store, principal, artifactId, 'share');
+  const { artifact } = await requireAccess(deps.store, principal, artifactId, 'share');
   const grant = await requireGrant(deps.store, artifactId, grantId);
   if (grantStatus(grant, deps.clock.now()) !== 'active') throw new ShareError('invalid', 'grant is not active');
   const invitation: Invitation = {
@@ -427,6 +451,7 @@ export async function recordInvitation(
     sentBy: principal.email,
   };
   await deps.store.addInvitation(invitation);
+  await recordActivity(deps, principal, 'invitation_recorded', artifact, { email: grant.email });
   return invitation;
 }
 

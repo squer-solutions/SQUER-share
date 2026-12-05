@@ -1,3 +1,5 @@
+import { activity } from './activity.js';
+
 export const share = {
   appName: 'SQUER Share',
   product: 'Share',
@@ -429,6 +431,8 @@ export const share = {
   usersViaWorkspace: 'über Workspace {name}',
   usersManageInWorkspace: 'im Workspace verwalten',
   usersOnlyWorkspace: 'nur mit Recht im Workspace / Admin',
+  // Activity log (S-70)
+  ...activity,
 } as const;
 
 export type ShareTexts = { [K in keyof typeof share]: string};

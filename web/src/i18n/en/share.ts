@@ -1,4 +1,5 @@
 import type { ShareTexts } from '../de/share.js';
+import { activity } from './activity.js';
 
 export const share: ShareTexts = {
   appName: 'SQUER Share',
@@ -431,4 +432,6 @@ export const share: ShareTexts = {
   usersViaWorkspace: 'through workspace {name}',
   usersManageInWorkspace: 'manage in the workspace',
   usersOnlyWorkspace: 'only with rights in the workspace / admin',
+  // Activity log (S-70)
+  ...activity,
 };

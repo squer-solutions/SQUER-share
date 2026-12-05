@@ -1,5 +1,5 @@
 import type {
-  Artifact, ArtifactDetails, ArtifactSummary, BulkResult, Device, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
+  ActivityPage, Artifact, ArtifactDetails, ArtifactSummary, BulkResult, Device, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
   MemberLevel, OpenedArtifact, Sidebar, TrashItem, UserPerson, VariantKey, Workspace,
 } from './types.js';
 
@@ -61,6 +61,7 @@ export interface PlaceInput {
 }
 
 const workspaceBase = (id: string) => `/api/manage/workspaces/${encodeURIComponent(id)}`;
+const pageQuery = (limit: number, after?: string) => `?limit=${limit}${after ? `&after=${encodeURIComponent(after)}` : ''}`;
 
 export const adminApi = {
   list: (filter: ListFilter = 'all') =>
@@ -108,6 +109,10 @@ export const adminApi = {
   restore: (id: string) => call<Artifact>('DELETE', `${base(id)}/trash`),
   trash: () => call<{ items: TrashItem[] }>('GET', '/api/manage/trash').then((data) => data.items),
   users: () => call<{ items: UserPerson[] }>('GET', '/api/manage/overview/users').then((data) => data.items),
+  /** Activity log of an artifact or a workspace, newest first; "after" is the "next" of the page before. */
+  activity: (id: string, limit: number, after?: string) => call<ActivityPage>('GET', `${base(id)}/activity${pageQuery(limit, after)}`),
+  workspaceActivity: (id: string, limit: number, after?: string) =>
+    call<ActivityPage>('GET', `${workspaceBase(id)}/activity${pageQuery(limit, after)}`),
 };
 
 /** Actions on all artifacts of one person; the API changes only what the signed-in person may change. */

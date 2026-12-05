@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { Avatars } from '../components/Avatars.js';
 import { Icon } from '../components/Icon.js';
 import { useI18n } from '../i18n/index.js';
@@ -6,6 +6,7 @@ import { adminApi, ApiError } from '../lib/api.js';
 import { displayName } from '../lib/places.js';
 import { MEMBER_LEVELS, type MemberLevel, type WorkspaceView } from '../lib/types.js';
 import { useEscape } from '../lib/useEscape.js';
+import { ActivityList } from './ActivityList.js';
 
 interface Props {
   workspace: WorkspaceView;
@@ -30,6 +31,8 @@ export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Prop
   const [level, setLevel] = useState<MemberLevel>('read');
   const [problem, setProblem] = useState<string | null>(null);
   useEscape(onClose);
+  const [history, setHistory] = useState(false);
+  const loadActivity = useCallback((limit: number, after?: string) => adminApi.workspaceActivity(workspace.id, limit, after), [workspace.id]);
 
   async function run(action: () => Promise<unknown>): Promise<boolean> {
     setProblem(null);
@@ -93,6 +96,10 @@ export function WorkspaceDialog({ workspace, myEmail, onChanged, onClose }: Prop
         </ul>
         {!manage && <p className="small muted">{t('wsReadOnly')}</p>}
         {problem && <p className="error">{problem}</p>}
+        <details className="more" onToggle={(event) => setHistory(event.currentTarget.open)}>
+          <summary>{t('activityWorkspace')}</summary>
+          {history && <ActivityList load={loadActivity} refresh={workspace.members.map((member) => `${member.email}${member.level}`).join()} />}
+        </details>
         <div className="actions end"><button type="button" className="btn primary" onClick={onClose}>{t('shareDone')}</button></div>
       </div>
     </div>

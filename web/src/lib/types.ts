@@ -291,3 +291,21 @@ export function isAdmin(me: Me | null): boolean {
 export function isInternal(me: Me | null): boolean {
   return me?.provider === 'aad' && (me.roles.includes('share_admin') || me.roles.includes('employee'));
 }
+
+/** One entry of the activity log (api/src/domain/activity.ts). kind is open: a newer API may know more. */
+export interface ActivityEvent {
+  id: string;
+  at: string;
+  actor: string;
+  kind: string;
+  artifactId: string | null;
+  workspaceId: string | null;
+  detail: { email?: string; from?: string; to?: string; variant?: string; fileName?: string; name?: string; fields?: string[] };
+}
+
+/** GET /api/manage/artifacts/{id}/activity and …/workspaces/{id}/activity: newest first. */
+export interface ActivityPage {
+  items: ActivityEvent[];
+  /** Pass as "after" for older entries; null when there are none. */
+  next: string | null;
+}

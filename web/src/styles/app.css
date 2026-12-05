@@ -408,3 +408,11 @@ details.more[open] > summary { margin-bottom: var(--space-3); }
 
 /* Stage 2: the place of an artifact below its title in the details of the user list */
 table.details .sub-t { display: block; }
+
+/* Activity log (S-70): compact list with an icon per entry, in "Aufrufe & Verlauf" and in the workspace dialog */
+.activity { list-style: none; margin: 0; padding: 0; display: grid; }
+.activity li { display: flex; gap: var(--space-3); align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line); }
+.activity li:first-child { border-top: 0; }
+.activity-icon { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--surface-2); color: var(--muted); }
+.activity-icon .icon { vertical-align: 0; }
+.activity-text { min-width: 0; display: grid; overflow-wrap: anywhere; font-size: 13px; }
