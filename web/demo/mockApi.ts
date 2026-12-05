@@ -4,6 +4,7 @@ import type { Clock, Ids } from '../../api/src/domain/ports.js';
 import type { Principal } from '../../api/src/domain/types.js';
 import { ShareError } from '../../api/src/domain/errors.js';
 import { artifactActivity, workspaceActivity } from '../../api/src/services/activity.js';
+import { isDefaultExpiry } from '../../api/src/domain/expiry.js';
 import * as admin from '../../api/src/services/admin.js';
 import * as fileHistory from '../../api/src/services/fileHistory.js';
 import { earlierFileOf } from '../../api/src/domain/fileHistory.js';
@@ -171,6 +172,8 @@ async function seed(): Promise<void> {
   await workspaces.setWorkspaceMember(deps, DEMO_ADMIN, client.id, { email: OTHER_ADMIN.email, level: 'edit' });
   await workspaces.setWorkspaceMember(deps, DEMO_ADMIN, client.id, { email: DEMO_EMPLOYEE.email, level: 'read' });
   await workspaces.setWorkspaceMember(deps, DEMO_ADMIN, client.id, { email: 'max.senior@squer.io', level: 'share' });
+  // External grants for this customer end after 14 days unless somebody chooses otherwise.
+  await workspaces.setWorkspaceDefaultExpiry(deps, DEMO_ADMIN, client.id, 14);
   const pitchFolder = await workspaces.createFolder(deps, DEMO_ADMIN, client.id, { name: 'Pitch 2026' });
   const workshops = await workspaces.createFolder(deps, DEMO_ADMIN, client.id, { name: 'Workshops' });
   await workspaces.createFolder(deps, DEMO_ADMIN, client.id, { name: 'Workshop März', parentId: workshops.id });
@@ -274,6 +277,11 @@ async function workspaceRoute(method: string, url: URL, me: Principal, body: Rec
   }
   if (!sub) {
     if (method === 'DELETE') { await workspaces.deleteWorkspace(deps, me, id); return respond(200, { deleted: true }); }
+    if ('defaultExpiry' in body) {
+      // Matches the contract of the real API: days, "unlimited" or null; anything else is refused there.
+      const value = isDefaultExpiry(body.defaultExpiry) ? body.defaultExpiry : 0;
+      return respond(200, await workspaces.setWorkspaceDefaultExpiry(deps, me, id, value));
+    }
     return respond(200, await workspaces.renameWorkspace(deps, me, id, str(body.name)));
   }
   if (sub === 'members') {

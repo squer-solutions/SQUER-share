@@ -1,5 +1,5 @@
 import type {
-  ActivityPage, Artifact, ArtifactDetails, ArtifactSummary, BulkResult, Device, EarlierFile, EarlierFilePreview, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
+  ActivityPage, Artifact, ArtifactDetails, ArtifactSummary, BulkResult, DefaultExpiry, Device, EarlierFile, EarlierFilePreview, Folder, Grant, GuestArtifact, Language, ListFilter, Me,
   MemberLevel, OpenedArtifact, Sidebar, TrashItem, UserPerson, VariantKey, Workspace,
 } from './types.js';
 
@@ -76,6 +76,7 @@ export const adminApi = {
   sidebar: () => call<Sidebar>('GET', '/api/manage/workspaces'),
   createWorkspace: (name: string) => call<Workspace>('POST', '/api/manage/workspaces', { name }),
   renameWorkspace: (id: string, name: string) => call<Workspace>('PATCH', workspaceBase(id), { name }),
+  setWorkspaceDefaultExpiry: (id: string, defaultExpiry: DefaultExpiry) => call<Workspace>('PATCH', workspaceBase(id), { defaultExpiry }),
   deleteWorkspace: (id: string) => call<unknown>('DELETE', workspaceBase(id)),
   setWorkspaceMember: (id: string, member: MemberInput) => call<Workspace>('PUT', `${workspaceBase(id)}/members`, member),
   removeWorkspaceMember: (id: string, email: string) =>

@@ -18,7 +18,7 @@ const stamp = '2026-12-01T00:00:00Z';
 
 function workspace(members: [string, MemberLevel][]): Workspace {
   return {
-    id: 'w1', name: 'Kunde', createdAt: stamp, createdBy: 'x@squer.io', updatedAt: stamp, updatedBy: 'x@squer.io',
+    id: 'w1', name: 'Kunde', defaultExpiry: null, createdAt: stamp, createdBy: 'x@squer.io', updatedAt: stamp, updatedBy: 'x@squer.io',
     members: members.map(([email, level]) => ({ email, level, addedAt: stamp, addedBy: 'x@squer.io' })),
   };
 }

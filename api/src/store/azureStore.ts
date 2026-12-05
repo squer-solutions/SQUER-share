@@ -6,6 +6,7 @@ import {
   type ActivityEvent, type ActivityPage, type ActivityPageRequest, type ActivityScope,
 } from '../domain/activity.js';
 import type { EarlierFile } from '../domain/fileHistory.js';
+import { parseDefaultExpiry, storedDefaultExpiry } from '../domain/expiry.js';
 import { inspectionFromRecord } from '../domain/inspection.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
@@ -150,6 +151,7 @@ function toWorkspace(entity: TableEntityResult<Entity>): Workspace {
     id: entity.rowKey ?? '',
     name: text(entity, 'name'),
     members: toMembers(text(entity, 'membersJson')),
+    defaultExpiry: parseDefaultExpiry(text(entity, 'defaultExpiry')),
     createdAt: text(entity, 'createdAt'),
     createdBy: text(entity, 'createdBy'),
     updatedAt: text(entity, 'updatedAt'),
@@ -319,9 +321,10 @@ export class AzureStore implements ShareStore {
   }
 
   async putWorkspace(workspace: Workspace) {
-    const { id, members, ...rest } = workspace;
+    const { id, members, defaultExpiry, ...rest } = workspace;
     await this.tables.artifacts.upsertEntity({
       partitionKey: PARTITION.workspaces, rowKey: id, ...rest, membersJson: JSON.stringify(members),
+      defaultExpiry: storedDefaultExpiry(defaultExpiry),
     }, 'Replace');
   }
 

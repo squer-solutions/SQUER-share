@@ -44,6 +44,7 @@ const INSTRUCTIONS = [
   'Each artifact has up to four versions: de-desktop, de-mobile, en-desktop, en-mobile.',
   'Recipients choose the language when opening; desktop or mobile follows their screen.',
   'Existing grants can be changed or revoked here; new recipients are invited in the administration area of the portal, because the invitation is sent from the person\'s own mailbox.',
+  'Workspaces are shared spaces for SQUER colleagues with folders; they can be managed here (create, rename, folders, members, moving artifacts). Members are SQUER colleagues only; external people are never members and are never invited here. Confirm with the person before removing a member, deleting a folder or moving an artifact.',
 ].join(' ');
 
 async function callTool(deps: ToolDeps, principal: Principal, params: Record<string, unknown>): Promise<unknown> {

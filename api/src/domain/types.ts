@@ -112,11 +112,19 @@ export interface Workspace {
   id: string;
   name: string;
   members: ArtifactMember[];
+  /** Preselected expiry of new external grants for artifacts in this workspace (S-76). */
+  defaultExpiry: DefaultExpiry;
   createdAt: string;
   createdBy: string;
   updatedAt: string;
   updatedBy: string;
 }
+
+/**
+ * Default expiry of external grants: a number of days from the moment of sharing, "unlimited"
+ * (no expiry), or null for "not set", which means the global standard (domain/expiry.ts).
+ */
+export type DefaultExpiry = number | 'unlimited' | null;
 
 /** A folder of a workspace; parentId null is the top level. */
 export interface Folder {

@@ -29,6 +29,13 @@ const name = z.string().trim().min(1).max(80);
 
 export const workspaceName = z.object({ name });
 
+/** Default expiry of external grants in a workspace (S-76): days, "unlimited", or null for the standard. */
+export const defaultExpiry = z.union([z.number().int().min(1).max(730), z.literal('unlimited'), z.null()]);
+
+/** PATCH of a workspace: a new name, a new default expiry, or both. */
+export const updateWorkspace = z.object({ name: name.optional(), defaultExpiry: defaultExpiry.optional() })
+  .refine((value) => value.name !== undefined || value.defaultExpiry !== undefined, 'give name or defaultExpiry');
+
 export const createFolder = z.object({ name, parentId: z.uuid().nullable().optional() });
 
 export const updateFolder = z.object({ name: name.optional(), parentId: z.uuid().nullable().optional() });
@@ -49,9 +56,10 @@ export const openRequest = z.object({
   device: z.enum(['desktop', 'mobile']).default('desktop'),
 });
 
+/** Without expiresAt the default of the artifact's workspace applies, otherwise 30 days (S-76); null is unlimited. */
 export const createGrant = z.object({
   email: z.string().trim().min(3).max(254),
-  expiresAt: isoDate.nullable(),
+  expiresAt: isoDate.nullable().optional(),
 });
 
 export const changeGrant = z.object({ expiresAt: isoDate.nullable() });

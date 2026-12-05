@@ -9,13 +9,18 @@ import * as admin from '../services/admin.js';
 import * as fileHistory from '../services/fileHistory.js';
 import * as trash from '../services/trash.js';
 import * as workspaces from '../services/workspaces.js';
+import { workspaceTools } from './workspaceTools.js';
 
 /** Smaller than the portal's 25 MB: the file travels base64-encoded inside one JSON-RPC message. */
 export const MCP_MAX_FILE_BYTES = 8 * 1024 * 1024;
 
-export type ToolDeps = admin.AdminDeps & { portalOrigin: string };
+export type ToolDeps = admin.AdminDeps & {
+  portalOrigin: string;
+  /** Mail domains of SQUER accounts for new workspace members (S-78); without it only squer.io. */
+  internalDomains?: readonly string[];
+};
 
-interface Tool<S extends z.ZodType> {
+export interface Tool<S extends z.ZodType> {
   name: string;
   title: string;
   description: string;
@@ -127,7 +132,7 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'list_workspaces',
     title: 'List workspaces',
-    description: 'Lists the workspaces the person belongs to (admins: all) with their members, the person\'s own level (read: view; share: view and share; edit: everything) and their folders (id, parentId, name). Everything in a workspace belongs to all its members.',
+    description: 'Lists the workspaces the person belongs to (admins: all) with their members, the person\'s own level (read: view; share: view and share; edit: everything) and their folders (id, parentId, name). defaultExpiry is the default access period of new external grants in the workspace: days, "unlimited", or null for the standard of 30 days. Everything in a workspace belongs to all its members.',
     input: z.object({}),
     readOnly: true,
     run: async (deps, principal) => (await workspaces.sidebar(deps, principal)).workspaces,
@@ -264,4 +269,6 @@ export const TOOLS: readonly ToolSpec[] = [
       return workspaceActivity(deps, principal, input.workspaceId ?? '', page);
     },
   }),
+  // Workspaces, folders, members and moving (S-77), in workspaceTools.ts.
+  ...workspaceTools(tool),
 ];

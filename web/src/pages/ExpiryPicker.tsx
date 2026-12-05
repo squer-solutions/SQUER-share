@@ -1,4 +1,5 @@
 import { useI18n } from '../i18n/index.js';
+import { withDays } from '../lib/expiry.js';
 
 export const DURATIONS = ['unlimited', '7', '30', '90', 'date'] as const;
 
@@ -19,7 +20,7 @@ export function ExpiryPicker({ choice, date, onChange }: Props) {
   return (
     <span className="row">
       <select aria-label={t('inviteDuration')} value={choice} onChange={(e) => onChange(e.target.value, date)}>
-        {DURATIONS.map((value) => <option key={value} value={value}>{label(value)}</option>)}
+        {withDays(DURATIONS, choice).map((value) => <option key={value} value={value}>{label(value)}</option>)}
       </select>
       {choice === 'date' && (
         <input type="date" required min={tomorrow} value={date} onChange={(e) => onChange(choice, e.target.value)} />

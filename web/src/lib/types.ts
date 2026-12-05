@@ -144,9 +144,14 @@ export interface Workspace {
   id: string;
   name: string;
   members: ArtifactMember[];
+  /** Preselected expiry of new external grants for artifacts in this workspace. */
+  defaultExpiry: DefaultExpiry;
   createdAt: string;
   createdBy: string;
 }
+
+/** Default expiry of external grants: days from the moment of sharing, "unlimited", or null for the standard (30 days). */
+export type DefaultExpiry = number | 'unlimited' | null;
 
 export interface Folder {
   id: string;
@@ -175,7 +180,7 @@ export interface Sidebar {
 
 /** Where an artifact lies; workspace null is a private space. */
 export interface ArtifactPlace {
-  workspace: { id: string; name: string; memberCount: number; memberEmails: string[] } | null;
+  workspace: { id: string; name: string; memberCount: number; memberEmails: string[]; defaultExpiry: DefaultExpiry } | null;
   folders: { id: string; name: string }[];
 }
 

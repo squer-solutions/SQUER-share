@@ -439,6 +439,10 @@ export const share: ShareTexts = {
   usersViaWorkspace: 'through workspace {name}',
   usersManageInWorkspace: 'manage in the workspace',
   usersOnlyWorkspace: 'only with rights in the workspace / admin',
+  wsDefaultExpiry: 'Default expiry for external grants',
+  wsDefaultExpiryHint: 'Preselected when an artifact of this workspace is shared with externals. Any other period can still be chosen for a single grant; existing grants do not change. Members with “Edit” and admins can change it.',
+  wsDefaultExpiryStandard: 'not set ({days} days)',
+  inviteWorkspaceDefault: 'Default of the workspace “{name}”: {period}. You can choose another period for this grant.',
   // Activity log (S-70)
   ...activity,
 };
