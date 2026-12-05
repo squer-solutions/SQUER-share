@@ -11,7 +11,7 @@ Projekt: **SQUER Share**. Ein eigener, vom SQUER Board getrennter Bereich in Azu
 - **Externe sehen nur, was ihrer verifizierten E-Mail-Adresse freigegeben ist.** Die Prüfung steht in der API (`api/src/services`) **und** in den Routen der Static Web App, nie nur in der Oberfläche. Eine Rolle gilt nur zusammen mit ihrem Anmeldeweg: `share_admin` und `employee` nur über den SQUER-Mandanten, `guest` nur über External ID. **Externe dürfen nur lesen, immer.**
 - **Rechte je Artefakt nur über `accessOf`** (`api/src/domain/access.ts`). Jede Funktion der Verwaltung und jedes Werkzeug des Connectors prüft darüber; ohne Recht „ansehen“ antwortet die API „nicht gefunden“.
 - **Artefakte laufen nie im Origin des Portals.** Ausgeliefert wird nur über den Content-Host mit kurzlebigem Ticket, CSP-Sandbox ohne `allow-same-origin` und ohne ausgehende Verbindungen ([docs/04-SICHERHEIT.md](docs/04-SICHERHEIT.md)).
-- **Die API sendet keine Mails und hat kein Mailrecht.** Einladungen sendet die angemeldete Person aus ihrem eigenen Postfach, im Browser, nach Sicht auf den exakten Text.
+- **Die API sendet keine Mails und hat kein Mailrecht.** Einladungen sendet die angemeldete Person aus ihrem eigenen Postfach, nach Sicht auf den exakten Text – im Browser oder über ihren eigenen Mail-Connector in Claude ([S-83](docs/03-ENTSCHEIDUNGEN.md)).
 - **Das System löscht nur den Papierkorb von selbst:** „Löschen“ verschiebt in den Papierkorb, nach 30 Tagen löscht die Timer-Function `purgeTrash` endgültig ([S-9](docs/03-ENTSCHEIDUNGEN.md)). Sonst wird nichts automatisch gelöscht; Archivieren nimmt nur offline.
 - **Infrastruktur nur über `infra/` (Bicep)**, keine Portal-Klicks; vor `apply` immer What-if.
 
