@@ -1,6 +1,6 @@
 import { exportJWK, generateKeyPair, SignJWT, createLocalJWKSet } from 'jose';
 import { describe, expect, it } from 'vitest';
-import { issuerFor, principalFromClaims, type McpAuthConfig } from '../src/domain/mcpAuth.js';
+import { issuerFor, mcpResourceUrl, mcpScopeUri, principalFromClaims, type McpAuthConfig } from '../src/domain/mcpAuth.js';
 import { handleRpc, parseRpc } from '../src/mcp/protocol.js';
 import { bearerToken, principalFromToken } from '../src/platform/mcpToken.js';
 import * as adminService from '../src/services/admin.js';
@@ -143,5 +143,12 @@ describe('MCP protocol', () => {
     expect((await call(employee, 'update_artifact', { title: 'Neu' })).isError).toBe(false);
     expect((await call(employee, 'revoke_grant', { grantId: grant.id })).isError).toBe(false);
     expect((await call(guest, 'get_artifact')).isError).toBe(true);
+  });
+});
+
+describe('connector address', () => {
+  it('uses the portal host as resource and as prefix of the scope', () => {
+    expect(mcpResourceUrl('https://share.example/')).toBe('https://share.example/api/mcp');
+    expect(mcpScopeUri('https://share.example', 'Share.Manage')).toBe('https://share.example/api/mcp/Share.Manage');
   });
 });
