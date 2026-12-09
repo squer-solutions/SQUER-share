@@ -12,6 +12,7 @@ import * as fileHistory from '../services/fileHistory.js';
 import * as trash from '../services/trash.js';
 import * as workspaces from '../services/workspaces.js';
 import { invitationTools } from './invitationTools.js';
+import { uploadTools } from './uploadTools.js';
 import { workspaceTools } from './workspaceTools.js';
 
 /** Smaller than the portal's 25 MB: the file travels base64-encoded inside one JSON-RPC message. */
@@ -178,7 +179,7 @@ export const TOOLS: readonly ToolSpec[] = [
   tool({
     name: 'upload_version',
     title: 'Upload version',
-    description: 'Uploads or replaces one version (de-desktop, de-mobile, en-desktop, en-mobile) of an artifact. Recipients see the new file at their next open. Allowed: HTML, PDF, PNG, JPG, SVG, WebP; at most 8 MB here. The answer carries "report", the inspection of the file (verdict ok, note or warning, with findings): always tell the person its verdict and every finding. The report informs only; the file is stored in any case.',
+    description: 'Uploads or replaces one version (de-desktop, de-mobile, en-desktop, en-mobile) of an artifact. Recipients see the new file at their next open. Allowed: HTML, PDF, PNG, JPG, SVG, WebP; at most 8 MB here. The whole file travels inside this call, so use it only for small files (up to about 50 KB); for larger ones use request_upload. The answer carries "report", the inspection of the file (verdict ok, note or warning, with findings): always tell the person its verdict and every finding. The report informs only; the file is stored in any case.',
     input: uploadInput,
     readOnly: false,
     run: async (deps, principal, input) => {
@@ -284,4 +285,6 @@ export const TOOLS: readonly ToolSpec[] = [
   ...workspaceTools(tool),
   // Inviting an external person in three steps (S-83), in invitationTools.ts.
   ...invitationTools(tool),
+  // Large files through a signed link (S-84), in uploadTools.ts.
+  ...uploadTools(tool),
 ];

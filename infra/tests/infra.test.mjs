@@ -22,12 +22,16 @@ test('only the content and MCP functions live under the excluded paths', () => {
   assert.ok(routes.length > 5, 'routes not found');
   for (const [file, route] of routes) {
     if (route.startsWith('content')) assert.equal(file, 'content.ts', route);
-    if (route.startsWith('mcp')) assert.equal(file, 'mcp.ts', route);
+    // The upload link of the connector (S-84) lies below /api/mcp in its own file.
+    if (route.startsWith('mcp/uploads/')) assert.equal(file, 'uploads.ts', route);
+    else if (route.startsWith('mcp')) assert.equal(file, 'mcp.ts', route);
     // Azure Functions reserves the prefix "admin"; such functions fail to start in Azure.
     assert.doesNotMatch(route, /^admin(\/|$)/, `${file}: route ${route} uses the reserved prefix admin`);
   }
-  const mcp = readFileSync(new URL('mcp.ts', dir), 'utf8');
-  assert.doesNotMatch(mcp, /principalOf|x-ms-client-principal'\)/, 'the MCP endpoint must not trust the principal header');
+  for (const file of ['mcp.ts', 'uploads.ts']) {
+    const source = readFileSync(new URL(file, dir), 'utf8');
+    assert.doesNotMatch(source, /principalOf|x-ms-client-principal'\)/, `${file} must not trust the principal header`);
+  }
 });
 
 test('storage has no keys and no public blobs', () => {

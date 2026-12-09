@@ -11,6 +11,7 @@ import { inspectionFromRecord } from '../domain/inspection.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ArtifactMember, ArtifactVariant, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from '../domain/types.js';
+import type { PendingUpload } from '../domain/uploads.js';
 import { parseVariant, type VariantKey } from '../domain/variants.js';
 
 /**
@@ -39,6 +40,28 @@ const PARTITION = { artifacts: 'artifact', workspaces: 'workspace', folders: 'fo
 const EARLIER_PARTITION = 'earlierFile';
 const earlierBlob = (artifactId: string, id: string) => `${artifactId}/earlier/${id}`;
 export const FILES_CONTAINER = 'artifacts';
+/** Reservations of uploads (S-84) live in the table of the tickets, their files under uploads/ in the files container. */
+const UPLOAD_PARTITION = 'upload';
+const uploadBlob = (id: string) => `uploads/${id}`;
+
+function toUpload(entity: TableEntityResult<Entity>): PendingUpload | undefined {
+  const variant = parseVariant(text(entity, 'variant'));
+  if (!variant) return undefined;
+  return {
+    id: entity.rowKey ?? '',
+    tokenHash: text(entity, 'tokenHash'),
+    email: text(entity, 'email'),
+    artifactId: text(entity, 'artifactId'),
+    variant,
+    fileName: text(entity, 'fileName'),
+    contentType: text(entity, 'contentType'),
+    sizeBytes: typeof entity.sizeBytes === 'number' ? entity.sizeBytes : 0,
+    sha256: text(entity, 'sha256'),
+    createdAt: text(entity, 'createdAt'),
+    expiresAt: text(entity, 'expiresAt'),
+    receivedAt: optional(entity, 'receivedAt'),
+  };
+}
 
 function text(entity: Entity, key: string): string {
   const value = entity[key];
@@ -530,6 +553,66 @@ export class AzureStore implements ShareStore {
       }
     }
     throw new Error('ticket could not be marked as used');
+  }
+
+  async putUpload(upload: PendingUpload) {
+    const { id, receivedAt, ...rest } = upload;
+    await this.tables.tickets.createEntity({ partitionKey: UPLOAD_PARTITION, rowKey: id, ...rest, receivedAt: receivedAt ?? '' });
+  }
+
+  async getUpload(id: string) {
+    const entity = await this.get(this.tables.tickets, UPLOAD_PARTITION, id);
+    return entity ? toUpload(entity) : undefined;
+  }
+
+  async listUploadsByEmail(email: string) {
+    const found = await collect(this.tables.tickets.listEntities<Entity>({
+      queryOptions: { filter: odata`PartitionKey eq ${UPLOAD_PARTITION} and email eq ${email}` },
+    }), toUpload);
+    return found.filter((upload): upload is PendingUpload => upload !== undefined);
+  }
+
+  /**
+   * The file first, then receivedAt by a conditional merge as in markTicketUsed. Parallel calls may
+   * each write the file; the services accept a file only with the announced SHA-256, so they are equal.
+   */
+  async markUploadReceived(id: string, receivedAt: string, file: StoredFile): Promise<string | undefined> {
+    const first = await this.get(this.tables.tickets, UPLOAD_PARTITION, id);
+    if (!first) return undefined;
+    const stored = text(first, 'receivedAt');
+    if (stored !== '') return stored;
+    await this.container.getBlockBlobClient(uploadBlob(id)).uploadData(file.body, {
+      blobHTTPHeaders: { blobContentType: file.contentType },
+    });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const entity = attempt === 0 ? first : await this.get(this.tables.tickets, UPLOAD_PARTITION, id);
+      if (!entity) return undefined;
+      const current = text(entity, 'receivedAt');
+      if (current !== '') return current;
+      try {
+        await this.tables.tickets.updateEntity(
+          { partitionKey: UPLOAD_PARTITION, rowKey: id, receivedAt }, 'Merge', { etag: entity.etag },
+        );
+        return receivedAt;
+      } catch (error) {
+        if (isNotFound(error)) return undefined;
+        if (!isPreconditionFailed(error)) throw error;
+      }
+    }
+    throw new Error('upload could not be marked as received');
+  }
+
+  async getUploadFile(id: string) { return this.download(uploadBlob(id)); }
+
+  /** The record, then the blob and every blob version of it, as in deleteEarlierFile. */
+  async deleteUpload(id: string) {
+    await this.removeFrom(this.tables.tickets, UPLOAD_PARTITION, id);
+    const name = uploadBlob(id);
+    await this.container.getBlobClient(name).deleteIfExists();
+    for await (const blob of this.container.listBlobsFlat({ prefix: name, includeVersions: true })) {
+      if (blob.name !== name || !blob.versionId) continue;
+      await this.container.getBlobClient(name).withVersion(blob.versionId).deleteIfExists();
+    }
   }
 
   /** Deletes every entity of a query; deleting one that is already gone counts as done. */

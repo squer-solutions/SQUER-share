@@ -8,4 +8,5 @@ import './functions/workspaces.js';
 import './functions/activity.js';
 import './functions/content.js';
 import './functions/mcp.js';
+import './functions/uploads.js';
 import './functions/purge.js';

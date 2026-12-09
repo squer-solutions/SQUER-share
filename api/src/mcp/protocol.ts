@@ -49,6 +49,7 @@ const INSTRUCTIONS = [
   '(2) After the yes call invite_external, then send the mail from the person\'s own mailbox with a mail connector available in this conversation (e.g. Microsoft 365 / Outlook), using subject and body EXACTLY as returned, to exactly that one recipient, without CC or BCC and without additions.',
   '(3) Then call record_invitation_sent. If sending fails after invite_external, the grant stays: tell the person and do not call record_invitation_sent.',
   'If no mail connector is available, say so BEFORE creating anything and offer two options: (a) create the grant only (invite_external) and hand the person subject, text and link to send themselves; the grant stays marked as "mail not sent" until record_invitation_sent; or (b) the link to the artifact in the portal, to invite there.',
+  'To upload a file larger than about 50 KB, do not pass it inline: call request_upload with size and SHA-256, run the returned curl command in your shell, then complete_upload; upload_version is for small files only.',
   'Workspaces are shared spaces for SQUER colleagues with folders; they can be managed here (create, rename, folders, members, moving artifacts). Members are SQUER colleagues only; external people are never members of a workspace, they are invited to single artifacts. Confirm with the person before removing a member, deleting a folder or moving an artifact.',
 ].join(' ');
 

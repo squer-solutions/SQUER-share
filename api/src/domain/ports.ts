@@ -1,5 +1,6 @@
 import type { ActivityEvent, ActivityPage, ActivityPageRequest, ActivityScope } from './activity.js';
 import type { EarlierFile } from './fileHistory.js';
+import type { PendingUpload } from './uploads.js';
 import type { VariantKey } from './variants.js';
 import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from './types.js';
 
@@ -78,6 +79,19 @@ export interface ShareStore {
   putEarlierFile(entry: EarlierFile, file: StoredFile): Promise<void>;
   deleteEarlierFile(artifactId: string, id: string): Promise<void>;
   deleteEarlierFilesByArtifact(artifactId: string): Promise<void>;
+
+  /**
+   * Uploads through a signed link (S-84, domain/uploads.ts). putUpload creates the reservation;
+   * markUploadReceived stores the file and then sets receivedAt, atomically like markTicketUsed: of
+   * parallel calls exactly one sets it, the others get that value back. deleteUpload removes record
+   * and file and is idempotent.
+   */
+  putUpload(upload: PendingUpload): Promise<void>;
+  getUpload(id: string): Promise<PendingUpload | undefined>;
+  listUploadsByEmail(email: string): Promise<PendingUpload[]>;
+  markUploadReceived(id: string, receivedAt: string, file: StoredFile): Promise<string | undefined>;
+  getUploadFile(id: string): Promise<StoredFile | undefined>;
+  deleteUpload(id: string): Promise<void>;
 
   /** Overwrites the file of one variant; the services keep the earlier one as an earlier file before (S-73). */
   putFile(artifactId: string, variant: VariantKey, file: StoredFile): Promise<void>;
