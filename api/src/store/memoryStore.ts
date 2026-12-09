@@ -3,6 +3,7 @@ import type { EarlierFile } from '../domain/fileHistory.js';
 import { membersFromRecords } from '../domain/members.js';
 import type { ShareStore } from '../domain/ports.js';
 import type { Artifact, ContentTicket, Folder, Grant, Invitation, StoredFile, ViewEvent, Workspace } from '../domain/types.js';
+import type { PendingUpload } from '../domain/uploads.js';
 import type { VariantKey } from '../domain/variants.js';
 
 /**
@@ -123,6 +124,24 @@ export class MemoryStore implements ShareStore {
   async deleteEarlierFilesByArtifact(artifactId: string) {
     for (const entry of [...this.earlierFiles.values()]) if (entry.artifactId === artifactId) this.earlierFiles.delete(entry.id);
   }
+
+  private readonly uploads = new Map<string, PendingUpload>();
+
+  async putUpload(upload: PendingUpload) { this.uploads.set(upload.id, { ...upload }); }
+  async getUpload(id: string) { const found = this.uploads.get(id); return found && { ...found }; }
+  async listUploadsByEmail(email: string) {
+    return [...this.uploads.values()].filter((upload) => upload.email === email).map((upload) => ({ ...upload }));
+  }
+  /** The file first, then receivedAt; no await in between, so parallel calls cannot interleave. */
+  async markUploadReceived(id: string, receivedAt: string, file: StoredFile) {
+    const upload = this.uploads.get(id);
+    if (!upload) return undefined;
+    if (upload.receivedAt === null) this.files.set(`uploads/${id}`, file);
+    upload.receivedAt ??= receivedAt;
+    return upload.receivedAt;
+  }
+  async getUploadFile(id: string) { return this.files.get(`uploads/${id}`); }
+  async deleteUpload(id: string) { this.uploads.delete(id); this.files.delete(`uploads/${id}`); }
 
   /** Number of stored files; tests check the final deletion with it. */
   fileCount(): number { return this.files.size; }
